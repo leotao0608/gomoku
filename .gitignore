@@ -1,0 +1,34 @@
+# Node / frontend / backend
+node_modules/
+dist/
+.nuxt/
+.output/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# C++ builds
+build/
+*.exe
+*.o
+*.obj
+
+# Models and datasets (too large for git; keep scripts, not outputs)
+*.keras
+*.h5
+*.onnx
+*.npz
+*.npy
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
