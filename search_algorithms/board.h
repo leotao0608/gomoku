@@ -13,7 +13,7 @@ enum class Stone {
 };
 class Board{
 public:
-    static const int SIZE = 15;
+    static constexpr int SIZE = 15;
     static constexpr Move UNDO = {-1, -1};
 
     /*
@@ -88,7 +88,7 @@ private:
     int count_direction(Move start, int dr, int dc) const;
 
     /*
-    Check if the paremiter cell is on the board: (0<= r, c < SIZE)
+    Check if the paramiter cell is on the board: (0<= r, c < SIZE)
     */
     bool in_bounds(int row, int col) const;
 };

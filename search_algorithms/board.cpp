@@ -1,6 +1,6 @@
 #include "board.h"
 #include <iostream>
-
+#include <cassert>
 Board::Board(){
     /*
     Set initial player to be black.
@@ -14,13 +14,11 @@ Board::Board(){
     }
 }
 void Board::play(Move m){
-    if(is_valid(m)){ // Check if the move is valid
-        grid[m.row][m.col] = current; // Place the move on the grid
-        history.push_back(m); // Add move to history
-        current = current == Stone::White ? Stone::Black : Stone::White; // switch player
-    }else{
-        return; // Report an error?
-    }
+    assert(is_valid(m) && "Error in board.play(), invalid move."); // Check if the move is valid
+    grid[m.row][m.col] = current; // Place the move on the grid
+    history.push_back(m); // Add move to history
+    current = current == Stone::White ? Stone::Black : Stone::White; // switch player
+
 }
 void Board::undo(){
     if(history.empty()) return; // Report error?

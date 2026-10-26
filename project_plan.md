@@ -39,6 +39,7 @@ enum class Stone { Empty, Black, White }
 the Board class (knows only the rules, nothing about players or AI):
 public:
 - `static constexpr int SIZE = 15` -- public: other classes need the board size, and it can't be changed
+- `static constexpr Move UNDO = {-1, -1}` -- special move meaning "undo"; other files write Board::UNDO
 - `Board()`: constructor, fill the grid with Empty, current = Black
 - `void play(Move m)`: place a stone for whoever's turn it is, then switch turn
 - `void undo()`: take back the last move (used by the AI's search) instead of copying a new board everytime.
@@ -155,7 +156,7 @@ the GameResult struct (all public):
 Thinking time: Game measures it with std::chrono around each choose_move call,
 so no player class needs timing code.
 
-Undo: `const Move UNDO = {-1, -1}` in board.h. HumanPlayer returns UNDO when the user types "undo".
+Undo: `Board::UNDO` (= {-1, -1}, defined inside the Board class). HumanPlayer returns Board::UNDO when the user types "undo".
 In the game loop: if the move is UNDO, call board.undo() twice (vs. AI) or once (vs. human),
 remove the matching think_ms entries, and ask the same player again. Otherwise play the move.
 
