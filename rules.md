@@ -31,6 +31,6 @@
 
 ## Undo
 - A human player can undo from the console.
-- In human vs. AI, undo takes back two moves (the AI's reply and the human's last move), so it is the human's turn again.
-- In human vs. human, undo takes back one move.
+- Undo always takes back two moves (the opponent's reply and the player's own last move), so it is the same player's turn again.
+- If fewer than two moves have been played, undo does nothing.
 - Undone moves are removed from the game record.

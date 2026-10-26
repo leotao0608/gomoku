@@ -157,8 +157,9 @@ Thinking time: Game measures it with std::chrono around each choose_move call,
 so no player class needs timing code.
 
 Undo: `Board::UNDO` (= {-1, -1}, defined inside the Board class). HumanPlayer returns Board::UNDO when the user types "undo".
-In the game loop: if the move is UNDO, call board.undo() twice (vs. AI) or once (vs. human),
-remove the matching think_ms entries, and ask the same player again. Otherwise play the move.
+In the game loop: if the move is UNDO, call board.undo() twice (always, there is no human vs. human),
+remove the matching moves and think_ms entries, and ask the same player again. Otherwise play the move.
+If fewer than two moves have been played, undo does nothing.
 
 the Game class:
 public:
