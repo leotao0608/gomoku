@@ -5,6 +5,14 @@
 struct Move {
     int row;
     int col;
+
+    bool operator==(const Move& other) const {
+        return row == other.row && col == other.col;
+    }
+
+    bool operator!=(const Move& other) const {
+        return !(*this == other);
+    }
 };
 enum class Stone {
     Empty,
