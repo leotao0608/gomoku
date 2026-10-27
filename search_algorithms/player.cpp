@@ -2,6 +2,7 @@
 #include <string>
 #include <iostream>
 #include <cctype>
+#include <cstdlib>
 Move HumanPlayer::choose_move(const Board& board){
     // show the instructions on this player's first turn (Black: 0 moves played, White: 1)
     if(board.moves().size() < 2){
@@ -11,7 +12,10 @@ Move HumanPlayer::choose_move(const Board& board){
     while(true){
         std::cout << name << ", your move: ";
         std::string input;
-        std::cin >> input;
+        if(!(std::cin >> input)){ // input ended (e.g. Ctrl+Z), nothing more can be read
+            std::cout << "\nInput ended, quitting." << std::endl;
+            std::exit(0);
+        }
         Move m;
         if(parse(input, m)){
             if(board.is_valid(m) || m == Board::UNDO){
