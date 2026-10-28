@@ -11,6 +11,10 @@ struct Move {
     bool operator!=(const Move& other) const {
         return !(*this == other);
     }
+    bool operator<(const Move& other) const {
+        if (row != other.row) return row < other.row;
+        return col < other.col;
+    }
 };
 enum class Stone {
     Empty,

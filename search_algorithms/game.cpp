@@ -33,6 +33,12 @@ GameResult Game::play(){
         board.play(move);
         result.think_ms.push_back(ms);
         result.moves.push_back(move);
+        if(verbose){
+            // e.g. "White (O) played H8 (812 ms)", so a human can see the AI's move
+            std::cout << (mover == Stone::Black ? "Black (X)" : "White (O)") << " played "
+                      << static_cast<char>('A' + move.col) << move.row
+                      << " (" << static_cast<int>(ms) << " ms)\n";
+        }
         if(board.check_win(move)){
             result.winner = mover;
             break;

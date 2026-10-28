@@ -82,20 +82,96 @@ private:
 #includes:
 - player.h
 
-the MinimaxPlayer class : public Player
+the MinmaxPlayer class : public Player
 public:
-- `explicit MinimaxPlayer(int depth)`: constructor
+- `explicit MinmaxPlayer(int depth, int radius = 2)`: constructor
 - `Move choose_move(const Board& board) override`: copy the board once (`Board b = board;`),
-  run the search on the copy with play/undo, return the best move
+  set my_color, run the search on the copy with play/undo, return the best move
+  (on equal scores the earlier move in the sorted order wins; an immediate five stops the search)
+- `static constexpr int SURE_WIN = 1'000'000` -- evaluate's "certainly won" score
+- `int evaluate(const Board& board, Stone me) const`: score a position from me's point of view
+  (public so tests and main can call it; it changes nothing)
 private:
-- `int depth` -- search depth
-- `int radius = 2` -- candidates are empty points within this distance of a stone
-- `static constexpr int WIN_SCORE = 1'000'000`
-- `int minimax(Board& board, int depth, int alpha, int beta, bool maximizing)`: alpha-beta pruning
-- `int evaluate(const Board& board, Stone me) const`: score a position
-- `std::vector<Move> candidate_moves(const Board& board) const`: only empty points near existing stones
+- `int depth` -- search depth in moves (1 move by one player = 1)
+- `int radius` -- candidates are empty points within this distance of a stone (a square)
+- `Stone my_color` -- the colour being searched for, set at the start of choose_move;
+  minmax passes it to evaluate (maximizing alone doesn't say which colour "me" is)
+- `static constexpr int WIN_SCORE = 10'000'000` -- a five found by the search; > SURE_WIN
+- `static constexpr int INF = 2 * WIN_SCORE` -- start value for alpha/beta, bigger than any score
+- `int minmax(Board& board, int depth_left, int alpha, int beta, bool maximizing)`: alpha-beta
+    - depth_left == 0 -> evaluate(board, my_color)
+    - no candidates (board full) -> 0, tie
+    - after each play: check_win -> +-(WIN_SCORE + depth_left), so faster wins / slower losses score higher
+    - maximizing: best = max, alpha = max(alpha, best); minimizing: best = min, beta = min(beta, best)
+    - alpha >= beta -> stop trying moves here (prune)
+- `std::vector<Move> candidate_moves(const Board& board) const`: only empty points near existing stones;
+  empty board -> center (7, 7)
 
-LATER (optimization, only after the simple evaluate works and is measured to be slow):
+free function in MinMax.h (outside the class):
+- `ShapeCounts count_shapes(const Board& board, Stone color)`: shapes of one colour on the whole
+  board by matching the patterns on every line. Slow but simple: used by evaluate, and by the tests
+  as the reference the Evaluator's lookup table is checked against.
+
+helpers inside MinMax.cpp (unnamed namespace, not in the header):
+- evaluate (pattern matching, approach B):
+    - every row / column / diagonal -> string per colour: '1' own, '0' empty, '2' opponent or edge
+    - PATTERNS table: five, open four, four, open three, three, open two, two (strongest first)
+    - each stone counts once per line, in its strongest shape (else __XXX__ = 2 open threes)
+    - turn rules: mover has a four -> mover wins; waiter has an open four -> waiter wins;
+      mover has an open three and waiter has no four -> mover wins; all return +-SURE_WIN
+    - otherwise: sum of my SHAPE_SCORE - sum of the opponent's
+- move ordering (order_moves / move_priority): sort candidates by a quick look at the stones
+  touching each move in its 4 lines (completing my five first, then blocking theirs, then longer runs).
+  It only changes the ORDER moves are tried in, never the result: alpha-beta prunes far more
+  when good moves come first.
+- the search counts lines with a lookup table instead (PIECE_SHAPES, see "DONE: lookup table" below)
+- speed (-O2, 5 test positions, after the lookup table): depth 3 ~5 ms, depth 4 ~45-70 ms,
+  depth 5 ~60-550 ms per move. Build with -O2 (without it the search is several times slower, and startup takes 1.3 s instead of 0.26 s).
+
+DONE: incremental evaluation (the Evaluator class in MinMax.h). Measured first: evaluate was ~80% of search time.
+What was built, and how it differs from the original idea below:
+- stores ShapeCounts per line per colour (not a score): the turn rules need counts ("has an open three?")
+- Evaluator::play(board, m) rescans the 4 lines through m and SAVES their old counts;
+  Evaluator::undo() puts the saved counts back -- no rescan at all on undo
+- moves that win (check_win) skip the Evaluator, the search stops there anyway
+- evaluate(board, me) is still the full scan (used by tests); the search scores leaves with
+  score_shapes(evaluator totals) -- same function, so same scores
+- tests: random play/undo, incremental totals == fresh full scan after every step
+- result (-O2, same moves as before in every tested position): depth 3 ~7.7x faster, depth 4 ~3.2x
+- what's left: at depth 4+ most time is now candidate_moves + order_moves (they run at every inner node)
+
+DONE: NearCounts (MinMax.h) -- near[r][c] = stones within radius of (r, c), +1 / -1 on the
+5x5 square around a move in play / undo. candidate_moves = empty points with near > 0.
+- candidate_moves 6 us -> 0.75 us, update ~0.03 us; same candidates, same order, same moves
+- but the whole search only changed ~0.9-1.1x: candidate_moves was a small part
+- measured per node now (-O2, ~95 candidates): order_moves ~6.3 us per inner node,
+  evaluator play+undo ~6.9 us per move tried -> these are the next targets:
+    - count_line: avoid std::string / std::vector<bool> allocations; later lookup tables
+    - order_moves: cheaper priorities, or don't sort everything when the first move cuts off
+    - fewer nodes: killer moves, iterative deepening, transposition table
+
+DONE: lookup table for line shapes + cheaper move_priority.
+- first measured: at depth 4 a node tries only ~2 moves before alpha-beta prunes (49,593 inner nodes,
+  100,259 moves tried); count_line took ~1,350 ns per line (new string + vector<bool>, 37 patterns
+  tried at every start, ~450 string compares)
+- idea: blockers ('2') cut a line into pieces, and no pattern crosses a blocker ('2' only at pattern ends).
+  Inside a piece every cell is own or empty -> the piece is a len-bit number.
+  PIECE_SHAPES[len][bits] = count_line("2" + piece + "2"), for len 5..15 (65,504 pieces),
+  built once at program start (~0.26 s with -O2). count_line_by_pieces walks the line once,
+  one lookup per piece: ~43 ns per line (31x)
+- evaluate / count_shapes keep the string matching on purpose: it is the simple reference.
+  test_evaluator_table_matches_patterns: random boards (empty to crowded), Evaluator (table) ==
+  count_shapes (patterns) for both colours. Catches a dropped last piece and a wrong length limit.
+- move_priority: only one colour can touch m on each side, so walk once for the first neighbour's
+  colour (8 walks per move instead of 16). Same priorities, same order.
+- result (5 test positions, same moves in all 24 searches): depth 4 1,874 -> 286 ms (6.6x),
+  depth 5 34,045 -> 1,349 ms (25x); slowest depth-5 move 16.7 s -> 0.54 s
+- by Amdahl's law, the table's speedup means count_line was ~97% of depth-5 time
+- next targets: measure again first. Ideas: order_moves without sorting everything (a node usually
+  tries ~2 moves), skip priorities for moves with no neighbour, killer moves / iterative deepening /
+  transposition table (fewer nodes). Depth 6-7 may now be affordable: try it.
+
+Original idea (kept for reference):
 incremental evaluation -- store a score per line, update only the lines a move touches
 - why per line, not run-length counts per point: a 棋型 depends on the whole window of ~9 points
   along a line (own stones, empty points, opponent stones). Counts can't tell 活三 _XXX_ from
@@ -214,7 +290,10 @@ main:
 
 **tests.cpp**
 - check_win: horizontal, vertical, both diagonals, lines touching the edge
-- MinMax / MCTS: take an immediate win, block an open four
+- evaluate: shape order, each shape counted once, all directions, edges, turn rules, symmetry
+- MinMax (depths 1-3): first move center, take an immediate win, block a four,
+  win instead of blocking, block an open three, always a legal move
+- MCTS: same tactics (later)
 
 Note: main.cpp, self_play.cpp, test_record.cpp and tests.cpp each have their own main(),
 so each is compiled as a separate program.

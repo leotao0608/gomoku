@@ -1,12 +1,15 @@
 #include "board.h"
+#include "MinMax.h"
 #include <cassert>
 #include <iostream>
+#include <random>
 #include <vector>
 
 /*
-Tests for the Board class.
-Build and run (do NOT add -DNDEBUG, it turns every assert off):
-    g++ -std=c++17 -Wall tests.cpp board.cpp -o tests
+Tests for the Board class and MinmaxPlayer (evaluate and the search).
+Build and run (do NOT add -DNDEBUG, it turns every assert off;
+-O2 is fine, it only makes the program faster: ~2 s instead of ~11 s):
+    g++ -std=c++17 -O2 -Wall tests.cpp board.cpp MinMax.cpp -o tests
     ./tests
 */
 
@@ -205,6 +208,308 @@ void test_is_valid() {
     assert(!b.is_valid({7, 7}));   // occupied
 }
 
+// ---------- MinmaxPlayer::evaluate ----------
+// These tests compare scores (e.g. open three > blocked three) instead of checking
+// exact numbers, so they still pass after the shape scores are tuned.
+// Only SURE_WIN is checked exactly, because it is a public constant.
+
+/*
+Return a board where Black played the moves in black and White the moves in white,
+alternating: black[0], white[0], black[1], white[1], ...
+Precondition: black.size() == white.size() or black.size() == white.size() + 1.
+*/
+Board setup(const std::vector<Move>& black, const std::vector<Move>& white) {
+    Board b;
+    for (size_t i = 0; i < black.size(); i++) {
+        b.play(black[i]);
+        if (i < white.size()) {
+            b.play(white[i]);
+        }
+    }
+    return b;
+}
+
+// White filler moves in the four corners: far apart, so they never form a shape.
+const Move C1 = {0, 0}, C2 = {14, 14}, C3 = {0, 14}, C4 = {14, 0};
+
+// Scores of single shapes for Black with White to move (so the turn rules don't decide it).
+int open_three_score() {
+    return MinmaxPlayer(1).evaluate(setup({{7, 5}, {7, 6}, {7, 8}}, {C1, C2}), Stone::Black);  // _XX_X_
+}
+int blocked_three_score() {
+    return MinmaxPlayer(1).evaluate(setup({{7, 5}, {7, 6}, {7, 7}}, {{7, 4}, C1}), Stone::Black); // OXXX__
+}
+
+void test_evaluate_empty_board() {
+    assert(MinmaxPlayer(1).evaluate(Board(), Stone::Black) == 0);
+}
+
+void test_evaluate_shape_order() {
+    MinmaxPlayer p(1);
+    int open_two = p.evaluate(setup({{7, 5}, {7, 6}}, {C1}), Stone::Black);                         // _XX_
+    int four = p.evaluate(setup({{7, 5}, {7, 6}, {7, 8}, {7, 9}}, {C1, C2, C3}), Stone::Black);    // XX_XX
+    assert(0 < open_two);
+    assert(open_two < blocked_three_score());
+    assert(blocked_three_score() < open_three_score());
+    assert(open_three_score() < four);
+    assert(four < MinmaxPlayer::SURE_WIN);
+}
+
+void test_evaluate_open_three_counted_once() {
+    // __XXX__ matches both "001110" and "011100"; it must still count as ONE open three,
+    // the same as _XX_X_ (which only matches one pattern).
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}}, {C1, C2});
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == open_three_score());
+}
+
+void test_evaluate_all_directions() {
+    MinmaxPlayer p(1);
+    int vertical = p.evaluate(setup({{5, 7}, {6, 7}, {7, 7}}, {C1, C2}), Stone::Black);
+    int diagonal = p.evaluate(setup({{5, 5}, {6, 6}, {7, 7}}, {C3, C4}), Stone::Black);
+    int anti_diagonal = p.evaluate(setup({{4, 10}, {5, 9}, {6, 8}}, {C1, C2}), Stone::Black);
+    assert(vertical == open_three_score());
+    assert(diagonal == open_three_score());
+    assert(anti_diagonal == open_three_score());
+}
+
+void test_evaluate_edge_blocks_like_a_stone() {
+    // XXX against the top-left corner = blocked three, same as OXXX__
+    Board b = setup({{0, 0}, {0, 1}, {0, 2}}, {C2, C4});
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == blocked_three_score());
+}
+
+void test_evaluate_dead_four_is_worthless() {
+    // OXXXXO: can never become five
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {7, 8}}, {{7, 4}, C1, C2, {7, 9}});
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == 0);
+}
+
+void test_evaluate_is_from_me_point_of_view() {
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}}, {C1, C2});
+    MinmaxPlayer p(1);
+    assert(p.evaluate(b, Stone::Black) > 0);
+    assert(p.evaluate(b, Stone::White) == -p.evaluate(b, Stone::Black));
+}
+
+void test_evaluate_five_is_sure_win() {
+    // six in a row also counts as five (freestyle)
+    Board b = setup({{7, 3}, {7, 4}, {7, 5}, {7, 6}, {7, 7}, {7, 8}}, {C1, C2, C3, C4, {1, 7}});
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == MinmaxPlayer::SURE_WIN);
+    assert(MinmaxPlayer(1).evaluate(b, Stone::White) == -MinmaxPlayer::SURE_WIN);
+}
+
+// ---------- evaluate: whose turn it is ----------
+
+void test_evaluate_four_on_my_turn_wins() {
+    // OXXXX_ with Black to move: Black plays the fifth stone
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {7, 8}}, {{7, 4}, C1, C2, C3});
+    assert(b.current_player() == Stone::Black);
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == MinmaxPlayer::SURE_WIN);
+}
+
+void test_evaluate_open_four_cannot_be_blocked() {
+    // _XXXX_ with White to move: White can block only one end
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {7, 8}}, {C1, C2, C3});
+    assert(b.current_player() == Stone::White);
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == MinmaxPlayer::SURE_WIN);
+    assert(MinmaxPlayer(1).evaluate(b, Stone::White) == -MinmaxPlayer::SURE_WIN);
+}
+
+void test_evaluate_open_three_on_my_turn_wins() {
+    // _XXX_ with Black to move and no White four: Black makes an open four next
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}}, {C1, C2, C3});
+    assert(b.current_player() == Stone::Black);
+    assert(MinmaxPlayer(1).evaluate(b, Stone::Black) == MinmaxPlayer::SURE_WIN);
+}
+
+void test_evaluate_open_three_vs_four_not_decided() {
+    // Black has an open three and is to move, but White has a four (against the edge):
+    // Black must block first, so the position is NOT a sure win.
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {12, 2}}, {{3, 0}, {3, 1}, {3, 2}, {3, 3}});
+    assert(b.current_player() == Stone::Black);
+    int score = MinmaxPlayer(1).evaluate(b, Stone::Black);
+    assert(-MinmaxPlayer::SURE_WIN < score && score < MinmaxPlayer::SURE_WIN);
+}
+
+void test_evaluate_symmetric_in_random_games() {
+    // In any position, my score must be exactly minus the opponent's score.
+    std::mt19937 rng(42);   // fixed seed: the same "random" games every run
+    std::uniform_int_distribution<int> coord(3, 11);
+    MinmaxPlayer p(1);
+    for (int game = 0; game < 100; game++) {
+        Board b;
+        for (int k = 0; k < 40; k++) {
+            Move m = {coord(rng), coord(rng)};
+            if (!b.is_valid(m)) continue;
+            b.play(m);
+            if (b.check_win(m)) break;
+            assert(p.evaluate(b, Stone::Black) == -p.evaluate(b, Stone::White));
+        }
+    }
+}
+
+// ---------- Evaluator (incremental shape counts) ----------
+
+void test_evaluator_matches_full_scan() {
+    // Play and undo random moves, updating the Evaluator after each one.
+    // After every step its running totals must equal a fresh scan of the whole board.
+    std::mt19937 rng(3);
+    std::uniform_int_distribution<int> coord(0, 14);
+    std::uniform_int_distribution<int> coin(0, 3);
+    for (int game = 0; game < 30; game++) {
+        Board b;
+        Evaluator incremental;
+        incremental.reset(b);
+        for (int step = 0; step < 120; step++) {
+            if (!b.moves().empty() && coin(rng) == 0) {
+                b.undo();                        // undo 1 time in 4
+                incremental.undo();
+            } else {
+                Move m = {coord(rng), coord(rng)};
+                if (!b.is_valid(m)) continue;
+                b.play(m);
+                incremental.play(b, m);
+            }
+            Evaluator full;
+            full.reset(b);
+            assert(incremental.totals(Stone::Black) == full.totals(Stone::Black));
+            assert(incremental.totals(Stone::White) == full.totals(Stone::White));
+        }
+    }
+}
+
+void test_evaluator_table_matches_patterns() {
+    // The Evaluator finds shapes with a lookup table (PIECE_SHAPES in MinMax.cpp);
+    // count_shapes matches the patterns on every line directly. They must find exactly the same shapes.
+    // Random stones all over the board, from empty to crowded (fives included).
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> coord(0, 14);
+    for (int game = 0; game < 40; game++) {
+        Board b;
+        Evaluator table;
+        for (int k = 0; k < 100; k++) {
+            Move m = {coord(rng), coord(rng)};
+            if (!b.is_valid(m)) continue;
+            b.play(m);
+            table.reset(b);
+            assert(table.totals(Stone::Black) == count_shapes(b, Stone::Black));
+            assert(table.totals(Stone::White) == count_shapes(b, Stone::White));
+        }
+    }
+}
+
+// ---------- NearCounts (which points are near a stone) ----------
+
+/*
+Brute force: is there a stone within radius of (row, col), not counting (row, col) itself?
+*/
+bool stone_nearby(const Board& b, int row, int col, int radius) {
+    for (int r = row - radius; r <= row + radius; r++) {
+        for (int c = col - radius; c <= col + radius; c++) {
+            if (r == row && c == col) continue;
+            if (r < 0 || r >= Board::SIZE || c < 0 || c >= Board::SIZE) continue;
+            if (b.at(r, c) != Stone::Empty) return true;
+        }
+    }
+    return false;
+}
+
+void test_near_counts_match_brute_force() {
+    // Random plays and undos; after each step, for every EMPTY point,
+    // "near count > 0" must agree with looking around the point directly.
+    std::mt19937 rng(5);
+    std::uniform_int_distribution<int> coord(0, 14);
+    std::uniform_int_distribution<int> coin(0, 3);
+    for (int radius = 1; radius <= 2; radius++) {
+        for (int game = 0; game < 20; game++) {
+            Board b;
+            NearCounts near;
+            near.reset(b, radius);
+            for (int step = 0; step < 100; step++) {
+                if (!b.moves().empty() && coin(rng) == 0) {
+                    Move last = b.moves().back();   // undo 1 time in 4
+                    b.undo();
+                    near.undo(last);
+                } else {
+                    Move m = {coord(rng), coord(rng)};
+                    if (!b.is_valid(m)) continue;
+                    b.play(m);
+                    near.play(m);
+                }
+                for (int r = 0; r < Board::SIZE; r++) {
+                    for (int c = 0; c < Board::SIZE; c++) {
+                        if (b.at(r, c) != Stone::Empty) continue;
+                        assert((near.at(r, c) > 0) == stone_nearby(b, r, c, radius));
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- MinmaxPlayer::choose_move (search) ----------
+// Each tactic is checked at depths 1, 2 and 3: a deeper search must not "forget" what a shallow one sees.
+
+void test_minimax_first_move_is_center() {
+    for (int depth = 1; depth <= 3; depth++) {
+        assert(MinmaxPlayer(depth).choose_move(Board()) == (Move{7, 7}));
+    }
+}
+
+void test_minimax_takes_immediate_win() {
+    // Black OXXXX_ and Black to move: (7, 9) wins
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {7, 8}}, {{7, 4}, C1, C2, C3});
+    for (int depth = 1; depth <= 3; depth++) {
+        assert(MinmaxPlayer(depth).choose_move(b) == (Move{7, 9}));
+    }
+}
+
+void test_minimax_blocks_four() {
+    // White OXXXX_ and Black to move with nothing of its own: Black must block (7, 9)
+    Board b = setup({{7, 4}, C1, C2, C3}, {{7, 5}, {7, 6}, {7, 7}, {7, 8}});
+    assert(b.current_player() == Stone::Black);
+    for (int depth = 1; depth <= 3; depth++) {
+        assert(MinmaxPlayer(depth).choose_move(b) == (Move{7, 9}));
+    }
+}
+
+void test_minimax_wins_instead_of_blocking() {
+    // Both sides have an open four and Black is to move: winning beats blocking
+    Board b = setup({{3, 5}, {3, 6}, {3, 7}, {3, 8}}, {{7, 5}, {7, 6}, {7, 7}, {7, 8}});
+    assert(b.current_player() == Stone::Black);
+    for (int depth = 1; depth <= 3; depth++) {
+        Move m = MinmaxPlayer(depth).choose_move(b);
+        assert(m == (Move{3, 4}) || m == (Move{3, 9}));
+    }
+}
+
+void test_minimax_blocks_open_three() {
+    // White _XXX_ at (7, 5..7) and Black to move: only (7, 4) or (7, 8) stop an open four
+    Board b = setup({C1, C2, {12, 1}}, {{7, 5}, {7, 6}, {7, 7}});
+    assert(b.current_player() == Stone::Black);
+    for (int depth = 1; depth <= 3; depth++) {
+        Move m = MinmaxPlayer(depth).choose_move(b);
+        assert(m == (Move{7, 4}) || m == (Move{7, 8}));
+    }
+}
+
+void test_minimax_returns_valid_moves() {
+    // In random positions, the chosen move must always be legal.
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> coord(4, 10);
+    MinmaxPlayer p(2);
+    for (int game = 0; game < 20; game++) {
+        Board b;
+        while (static_cast<int>(b.moves().size()) < 8 + game) {
+            Move m = {coord(rng), coord(rng)};
+            if (!b.is_valid(m)) continue;
+            b.play(m);
+            if (b.check_win(m)) b.undo();   // keep the game unfinished
+        }
+        assert(b.is_valid(p.choose_move(b)));
+    }
+}
+
 int main() {
     test_horizontal_win();
     test_vertical_win();
@@ -225,6 +530,31 @@ int main() {
     test_undo();
     test_undo_on_empty_board_does_nothing();
     test_is_valid();
+
+    test_evaluate_empty_board();
+    test_evaluate_shape_order();
+    test_evaluate_open_three_counted_once();
+    test_evaluate_all_directions();
+    test_evaluate_edge_blocks_like_a_stone();
+    test_evaluate_dead_four_is_worthless();
+    test_evaluate_is_from_me_point_of_view();
+    test_evaluate_five_is_sure_win();
+    test_evaluate_four_on_my_turn_wins();
+    test_evaluate_open_four_cannot_be_blocked();
+    test_evaluate_open_three_on_my_turn_wins();
+    test_evaluate_open_three_vs_four_not_decided();
+    test_evaluate_symmetric_in_random_games();
+
+    test_evaluator_matches_full_scan();
+    test_evaluator_table_matches_patterns();
+    test_near_counts_match_brute_force();
+
+    test_minimax_first_move_is_center();
+    test_minimax_takes_immediate_win();
+    test_minimax_blocks_four();
+    test_minimax_wins_instead_of_blocking();
+    test_minimax_blocks_open_three();
+    test_minimax_returns_valid_moves();
 
     std::cout << "All tests passed\n";
     return 0;
