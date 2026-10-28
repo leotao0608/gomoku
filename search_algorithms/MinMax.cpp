@@ -389,37 +389,7 @@ void Evaluator::rescan_line(const Board& board, int line){
     }
 }
 
-// ---------- NearCounts ----------
-
-void NearCounts::reset(const Board& board, int new_radius){
-    radius = new_radius;
-    near = {};
-    for(Move m : board.moves()){ // every stone on the board was placed by one of these moves
-        add_around(m, 1);
-    }
-}
-
-void NearCounts::play(Move m){
-    add_around(m, 1);
-}
-
-void NearCounts::undo(Move m){
-    add_around(m, -1);
-}
-
-int NearCounts::at(int row, int col) const{
-    return near[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)];
-}
-
-void NearCounts::add_around(Move m, int delta){
-    for(int r = m.row - radius; r <= m.row + radius; r++){
-        for(int c = m.col - radius; c <= m.col + radius; c++){
-            if(on_board(r, c)){
-                near[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)] += delta;
-            }
-        }
-    }
-}
+// (NearCounts is in near_counts.h, shared with MCTS)
 
 // ---------- MinmaxPlayer ----------
 

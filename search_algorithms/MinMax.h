@@ -1,5 +1,6 @@
 #pragma once
 #include "player.h"
+#include "near_counts.h" // NearCounts, shared with MCTS
 #include <array>
 #include <cstddef>
 #include <vector>
@@ -45,25 +46,6 @@ private:
     };
     std::vector<SavedLine> saved;
     void rescan_line(const Board& board, int line);
-};
-
-/*
-For every point: how many stones are within radius of it (in a square around it).
-A point is a candidate move when it is empty and this count is > 0. Kept up to date during
-the search, so candidate_moves doesn't have to look around every point each time.
-*/
-class NearCounts{
-public:
-    // Count from scratch for every stone on board. Call once before the search starts.
-    void reset(const Board& board, int radius);
-    // Call after a stone is placed at m / removed from m.
-    void play(Move m);
-    void undo(Move m);
-    int at(int row, int col) const;
-private:
-    int radius = 2;
-    std::array<std::array<int, Board::SIZE>, Board::SIZE> near{};
-    void add_around(Move m, int delta); // add delta to every point within radius of m
 };
 
 class MinmaxPlayer: public Player{

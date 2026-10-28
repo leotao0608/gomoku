@@ -45,6 +45,26 @@ bool Board::check_win(Move last) const{
     }
     return false;
 }
+bool Board::would_win(Move m, Stone color) const{
+    assert(is_valid(m) && "Error in board.would_win(), m must be an empty point on the board.");
+    const int dir[4][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}};
+
+    for(auto d : dir){
+        int count = 1; // the stone color would place at m
+        // walk both ways from m, counting color's stones (m itself is empty, so start next to it)
+        for(int sign = -1; sign <= 1; sign += 2){
+            int r = m.row + sign * d[0];
+            int c = m.col + sign * d[1];
+            while(in_bounds(r, c) && grid[r][c] == color){
+                count++;
+                r += sign * d[0];
+                c += sign * d[1];
+            }
+        }
+        if(count >= 5) return true;
+    }
+    return false;
+}
 bool Board::is_full() const{
     return history.size() == SIZE * SIZE;
 }

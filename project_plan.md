@@ -45,6 +45,8 @@ public:
 - `void undo()`: take back the last move (used by the AI's search) instead of copying a new board everytime.
 - `bool is_valid(Move m) const`: on the board and the point is empty
 - `bool check_win(Move last) const`: did the side that just played get five in a row?
+- `bool would_win(Move m, Stone color) const` (used by MCTS): if color played the
+  empty point m, would it make five? Doesn't change the board.
 - `bool is_full() const`: board full -> tie
 - `void print() const`: print only the board in the console, with row numbers 0-14 and column letters A-O
 - `Stone at(int row, int col) const`: read a point (the AIs need it)
@@ -199,14 +201,72 @@ incremental evaluation -- store a score per line, update only the lines a move t
 #includes:
 - player.h
 
+Real MCTS, not flat Monte Carlo: it builds a TREE, one new node per simulation, and spends
+more simulations on promising moves, so it can find the opponent's best reply (a refutation).
+Flat Monte Carlo (the old version) gave every root move the same number of random playouts
+and never looked at the opponent's best replies.
+
 the Node struct (only used inside MCTS, so it can live in MCTS.cpp or MCTS.h; all public):
 - `Move move` -- the move that led here
 - `Node* parent` -- does NOT own the parent
 - `std::vector<std::unique_ptr<Node>> children` -- owns the children, deleted automatically
-- `std::vector<Move> untried_moves` -- not expanded yet
+- `std::vector<Move> untried_moves` -- candidate moves not expanded yet (see "candidate moves")
 - `int visits = 0`
-- `double wins = 0.0` -- double because a tie counts 0.5
-- `Stone player_just_moved`
+- `double wins = 0.0` -- wins for player_just_moved; double because a tie counts 0.5
+- `Stone player_just_moved` -- who made `move`; needed to flip the perspective in backpropagation
+- `bool terminal = false` -- the game is over at this node (a five or a full board)
+
+one simulation = 4 steps, on a COPY of the board (`Board b = board;`):
+1. selection: from the root, while the node has no untried moves and has children,
+   go to the child with the highest UCT score, playing its move on b:
+       UCT = wins / visits + c * sqrt(ln(parent.visits) / visits)
+             (exploitation: win rate)  (exploration: big when rarely visited)
+2. expansion: if the node still has untried moves, take one, play it on b, add it as a new child.
+   If that move wins or fills the board, mark the child terminal.
+3. rollout: from the new node, play moves on b until the game ends (see "smarter rollouts").
+   Rollout moves are NOT added to the tree. A terminal node skips the rollout and uses its result.
+4. backpropagation: walk up to the root via parent. At every node: visits += 1;
+   wins += 1 if player_just_moved won, += 0.5 for a tie, += 0 for a loss.
+   The perspective flips every level -- the #1 MCTS bug if it's wrong (the AI then picks the
+   opponent's best moves).
+
+after all simulations: return the root child with the MOST VISITS (not the best win rate:
+3/3 wins is 100% but unreliable; the most visited move is the one the search trusted most).
+
+candidate moves (shared with MinMax):
+- untried_moves and rollouts only use empty points within radius 2 of a stone
+  (empty board -> center (7, 7)), same rule as MinMax's candidate_moves
+- DONE: NearCounts moved out of MinMax into near_counts.h (header-only, so no extra .cpp to compile),
+  shared by MinMax and MCTS. MCTS resets it once per move and copies it back at the start of each simulation.
+
+the problem found in testing: plain UCT missed an immediate win at 200 and 1000 simulations.
+In a won position every move wins most rollouts (~90%), so the real win (100%) is only a little
+better, exploration spreads the visits almost evenly, and the most visited move was a different one.
+Only 5000 simulations found it.
+- first fix (replaced): "decisive moves" -- a node could only try its winning move, or only the
+  blocks of the opponent's five. Worked, but it was a hand-written gomoku rule that cut moves.
+- current fix: MCTS-Solver. Results that are certain are PROVEN, not estimated:
+    - `enum class Proof { Unknown, Win, Loss }`, `Proof proof` in Node, for player_just_moved
+    - a five is a proven Win
+    - update_proofs(node), after backpropagate: a proven Win child -> the parent is a proven Loss;
+      ALL children proven Losses (and no untried moves) -> the parent is a proven Win; repeat upward
+    - select skips proven Losses and stops at proven nodes (their result is known: no rollout)
+    - choose_move: stop early once the root is proven; play a proven Win child; otherwise the most
+      visited child that isn't a proven Loss
+    - expansion_order: candidates shuffled, but fives expanded FIRST (only the order changes, nothing
+      is removed), so a proof is found at once instead of after the ~60th expansion
+    - "all children" means all candidates within radius 2, not every empty point
+- result: wins and forced blocks found at every simulation count; the open three is now blocked
+  with 5000 simulations (10/10 seeds; 2000 sims: 5/10)
+
+smarter rollouts (purely random moves are meaningless on 15x15):
+- each rollout move, in order:
+    1. if the player to move can make five -> play it (win)
+    2. else if the opponent could make five -> play there (block)
+    3. else -> a random candidate move (rng)
+- uses Board::would_win: "if color played m, would it make five?" (same counting as check_win,
+  without placing the stone)
+- this is the "detect the losing move" idea from thoughts
 
 the MCTSPlayer class : public Player
 public:
@@ -214,10 +274,68 @@ public:
 - `Move choose_move(const Board& board) override`: run simulations, return the most visited move
 private:
 - `int simulations` -- number of simulations per move
-- `double c = 1.41` -- UCT exploration constant
+- `double c = 1.41` -- UCT exploration constant (sqrt(2) in theory, tune later)
 - `std::mt19937 rng` -- random number generator for rollouts
-- helpers: select (UCT), expand, rollout (random moves to the end), backpropagate
-  (exact signatures TBD when we get to MCTS)
+- `static constexpr int RADIUS = 2`, `NearCounts near_counts` -- candidate moves, kept up to date
+- helpers, one per step:
+    - `Node* select(Node* root, Board& b)` -> the node to expand
+    - `Node* expand(Node* node, Board& b)` -> the new child
+    - `Stone rollout(Board& b)` -> the winner (Stone::Empty = tie)
+    - `void backpropagate(Node* node, Stone winner)`
+    - `double uct(const Node& child, int parent_visits) const` -> the UCT score
+- smaller helpers:
+    - `void play_move(Board& b, Move m)`: b.play(m) + near_counts.play(m)
+    - `std::vector<Move> candidate_moves(const Board& b) const`
+    - `void update_proofs(Node* node)`: MCTS-Solver (see above)
+    - `std::vector<Move> expansion_order(const Board& b)`: candidates shuffled, fives expanded first
+    - `Move rollout_move(const Board& b)`: win, else block, else random
+
+choose_move outline:
+```
+root = new Node for this position
+repeat `simulations` times:
+    b = copy of board
+    node = select(root, b)
+    node = expand(node, b)
+    winner = rollout(b)
+    backpropagate(node, winner)
+return the move of root's most-visited child
+```
+
+tests (in tests.cpp, like MinMax): first move center, take an immediate win, block a four,
+win instead of blocking, same seed -> same move, always a legal move.
+
+DONE: first version (MCTS.cpp). Results (-O2, 1000 simulations):
+- ~0.4-0.6 s per move
+- 1000 simulations beat 50 simulations 10-0 (colours swapped): more simulations = stronger, so the
+  search works
+- but it lost 4-0 to MinMax depth 2, in 9-20 moves. Known weakness: it doesn't block an open three.
+  Seeing that needs 3 moves ahead (opponent makes an open four, one block, they win at the other end),
+  and with ~60 candidates per node 1000 simulations don't reach that deep; rollouts never build threats.
+
+With MCTS-Solver, more simulations vs MinMax (16 games, colours swapped, -O2):
+- MCTS 2000 / 5000 / 10000 vs MinMax depth 2: 0-4, 0-4, 0-4. vs MinMax depth 4 (5000, 10000): 0-2, 0-2
+- more simulations make the games longer (10000 sims: 15-30 moves, 2000 sims: 10-19) but don't win any
+- MCTS 1.7 / 4-5 / 7-9 s per move; MinMax depth 2 under 1 ms, depth 4 ~35-60 ms
+- replayed loss (5000 sims, MCTS White, lost in 9 moves): MinMax had O _ _ X X X _ O-style space
+  (E7 empty, F7 G7 H7 X, I7 empty, J7 O). MCTS played elsewhere (K8); X E7 made an OPEN four, which
+  can't be blocked. To prove that, the search must find X's E7 among ~60 replies, then expand all ~60
+  of its own answers to see each one loses -- for each of ~60 root moves: far more than 10000 simulations.
+  Random rollouts don't help: they almost never play E7 either.
+- conclusion: the search itself works, but MCTS with random rollouts knows nothing about shapes
+  (threes, fours), while MinMax's evaluate does. It needs knowledge, not just more simulations.
+- ideas to make it stronger (measure each one):
+    - more simulations, tune c (smaller c = less exploration)
+    - smarter rollouts: also make / answer fours and open threes, not just fives
+    - fewer candidates per node (radius 1, or the best few by a quick score like MinMax's move_priority)
+    - this is also where a CNN would help later (AlphaZero style: the network replaces random rollouts
+      and says which moves to try first)
+
+FUTURE optimization: 
+- tree reuse -- after the real move (and the opponent's reply) is played,
+keep the matching child's subtree as the new root instead of starting from an empty tree,
+so the simulations already spent there aren't thrown away.
+- “Max-robust child”: if the most-visited child isn’t also the best by win rate, keep searching until they agree.
 
 **game.h / game.cpp**
 #includes:
@@ -279,7 +397,7 @@ main:
 - run many AI vs. AI games with Game
 - save each game's moves and winner to data/
 - record format: TBD (decide before writing this and test_record)
-
+ add seed(distinct)
 **test_record.cpp**
 main:
 - read the records in data/
@@ -293,7 +411,8 @@ main:
 - evaluate: shape order, each shape counted once, all directions, edges, turn rules, symmetry
 - MinMax (depths 1-3): first move center, take an immediate win, block a four,
   win instead of blocking, block an open three, always a legal move
-- MCTS: same tactics (later)
+- would_win: four directions, a gap filled in the middle, doesn't change the board
+- MCTS: take an immediate win, block a four, always a legal move, same seed -> same move
 
 Note: main.cpp, self_play.cpp, test_record.cpp and tests.cpp each have their own main(),
 so each is compiled as a separate program.

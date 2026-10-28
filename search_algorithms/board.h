@@ -57,6 +57,14 @@ public:
     bool check_win(Move last) const;
 
     /*
+    Return whether color would get five or more in a row by playing m
+    (horizontal, vertical or diagonal). The board is not changed.
+    Used to find winning moves and moves that must be blocked.
+    Precondition: is_valid(m)
+    */
+    bool would_win(Move m, Stone color) const;
+
+    /*
     Return whether every point on the board has a stone (the game is a tie
     if nobody has won).
     */

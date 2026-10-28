@@ -1,15 +1,16 @@
 #include "board.h"
 #include "MinMax.h"
+#include "MCTS.h"
 #include <cassert>
 #include <iostream>
 #include <random>
 #include <vector>
 
 /*
-Tests for the Board class and MinmaxPlayer (evaluate and the search).
+Tests for the Board class, MinmaxPlayer (evaluate and the search) and MCTSPlayer.
 Build and run (do NOT add -DNDEBUG, it turns every assert off;
 -O2 is fine, it only makes the program faster: ~2 s instead of ~11 s):
-    g++ -std=c++17 -O2 -Wall tests.cpp board.cpp MinMax.cpp -o tests
+    g++ -std=c++17 -O2 -Wall tests.cpp board.cpp MinMax.cpp MCTS.cpp -o tests
     ./tests
 */
 
@@ -206,6 +207,58 @@ void test_is_valid() {
     assert(!b.is_valid(Board::UNDO));
     b.play({7, 7});
     assert(!b.is_valid({7, 7}));   // occupied
+}
+
+// ---------- would_win ----------
+// (uses play_black from above; White's fillers are on row 14)
+
+void test_would_win_completes_five() {
+    // Black XXXX at (7, 3..6): (7, 7) and (7, 2) make five, (8, 7) doesn't
+    Board b;
+    play_black(b, {{7, 3}, {7, 4}, {7, 5}, {7, 6}}, 14);
+    assert(b.would_win({7, 7}, Stone::Black));
+    assert(b.would_win({7, 2}, Stone::Black));
+    assert(!b.would_win({8, 7}, Stone::Black));
+    assert(!b.would_win({7, 7}, Stone::White));   // they're Black's stones, not White's
+}
+
+void test_would_win_all_directions() {
+    // four with the gap at the end, in each direction
+    std::vector<std::vector<Move>> fours = {
+        {{3, 7}, {4, 7}, {5, 7}, {6, 7}},     // vertical, (7, 7) completes it
+        {{3, 3}, {4, 4}, {5, 5}, {6, 6}},     // diagonal down-right
+        {{11, 3}, {10, 4}, {9, 5}, {8, 6}},   // diagonal up-right
+    };
+    for (const auto& four : fours) {
+        Board b;
+        play_black(b, four, 14);
+        assert(b.would_win({7, 7}, Stone::Black));
+    }
+}
+
+void test_would_win_fills_a_gap() {
+    // XX_XX: the middle point makes five
+    Board b;
+    play_black(b, {{7, 3}, {7, 4}, {7, 6}, {7, 7}}, 14);
+    assert(b.would_win({7, 5}, Stone::Black));
+}
+
+void test_would_win_three_is_not_enough() {
+    // XXX + one more = four, not five
+    Board b;
+    play_black(b, {{7, 3}, {7, 4}, {7, 5}}, 14);
+    assert(!b.would_win({7, 6}, Stone::Black));
+}
+
+void test_would_win_does_not_change_board() {
+    Board b;
+    play_black(b, {{7, 3}, {7, 4}, {7, 5}, {7, 6}}, 14);
+    size_t moves_before = b.moves().size();
+    Stone turn_before = b.current_player();
+    b.would_win({7, 7}, Stone::Black);
+    assert(b.at(7, 7) == Stone::Empty);
+    assert(b.moves().size() == moves_before);
+    assert(b.current_player() == turn_before);
 }
 
 // ---------- MinmaxPlayer::evaluate ----------
@@ -510,6 +563,69 @@ void test_minimax_returns_valid_moves() {
     }
 }
 
+// ---------- MCTSPlayer::choose_move ----------
+// Few simulations (200) keep the tests fast. Wins and forced blocks are found even with few:
+// a five is expanded first and proven a Win (MCTS-Solver), and a move that doesn't block the
+// opponent's five is proven a Loss as soon as the opponent's five is expanded under it.
+
+void test_mcts_first_move_is_center() {
+    assert(MCTSPlayer(200, 1).choose_move(Board()) == (Move{7, 7}));
+}
+
+void test_mcts_takes_immediate_win() {
+    // Black OXXXX_ and Black to move: (7, 9) wins
+    Board b = setup({{7, 5}, {7, 6}, {7, 7}, {7, 8}}, {{7, 4}, C1, C2, C3});
+    assert(MCTSPlayer(200, 1).choose_move(b) == (Move{7, 9}));
+}
+
+void test_mcts_blocks_four() {
+    // White OXXXX_ and Black to move with nothing of its own: Black must block (7, 9)
+    Board b = setup({{7, 4}, C1, C2, C3}, {{7, 5}, {7, 6}, {7, 7}, {7, 8}});
+    assert(MCTSPlayer(200, 1).choose_move(b) == (Move{7, 9}));
+}
+
+void test_mcts_wins_instead_of_blocking() {
+    // Both sides have an open four and Black is to move: winning beats blocking
+    Board b = setup({{3, 5}, {3, 6}, {3, 7}, {3, 8}}, {{7, 5}, {7, 6}, {7, 7}, {7, 8}});
+    Move m = MCTSPlayer(200, 1).choose_move(b);
+    assert(m == (Move{3, 4}) || m == (Move{3, 9}));
+}
+
+void test_mcts_blocks_open_three_with_enough_simulations() {
+    // White _XXX_ at (7, 5..7) and Black to move: only (7, 4) or (7, 8) stop an open four.
+    // Needs 3 moves of look-ahead, so it needs more simulations than the tests above:
+    // measured with 10 seeds, 2000 simulations block it 5/10 times, 5000 simulations 10/10 (~4.5 s).
+    Board b = setup({C1, C2, {12, 1}}, {{7, 5}, {7, 6}, {7, 7}});
+    Move m = MCTSPlayer(5000, 1).choose_move(b);
+    assert(m == (Move{7, 4}) || m == (Move{7, 8}));
+}
+
+void test_mcts_same_seed_same_move() {
+    // the seed decides every random choice, so the same seed must give the same move
+    Board b = setup({{7, 7}, {8, 8}}, {{7, 8}, {6, 6}});
+    Move first = MCTSPlayer(300, 42).choose_move(b);
+    for (int i = 0; i < 3; i++) {
+        assert(MCTSPlayer(300, 42).choose_move(b) == first);
+    }
+}
+
+void test_mcts_returns_valid_moves() {
+    // In random positions, the chosen move must always be legal.
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> coord(4, 10);
+    MCTSPlayer p(100, 3);
+    for (int game = 0; game < 20; game++) {
+        Board b;
+        while (static_cast<int>(b.moves().size()) < 8 + game) {
+            Move m = {coord(rng), coord(rng)};
+            if (!b.is_valid(m)) continue;
+            b.play(m);
+            if (b.check_win(m)) b.undo();   // keep the game unfinished
+        }
+        assert(b.is_valid(p.choose_move(b)));
+    }
+}
+
 int main() {
     test_horizontal_win();
     test_vertical_win();
@@ -530,6 +646,12 @@ int main() {
     test_undo();
     test_undo_on_empty_board_does_nothing();
     test_is_valid();
+
+    test_would_win_completes_five();
+    test_would_win_all_directions();
+    test_would_win_fills_a_gap();
+    test_would_win_three_is_not_enough();
+    test_would_win_does_not_change_board();
 
     test_evaluate_empty_board();
     test_evaluate_shape_order();
@@ -555,6 +677,14 @@ int main() {
     test_minimax_wins_instead_of_blocking();
     test_minimax_blocks_open_three();
     test_minimax_returns_valid_moves();
+
+    test_mcts_first_move_is_center();
+    test_mcts_takes_immediate_win();
+    test_mcts_blocks_four();
+    test_mcts_wins_instead_of_blocking();
+    test_mcts_blocks_open_three_with_enough_simulations();
+    test_mcts_same_seed_same_move();
+    test_mcts_returns_valid_moves();
 
     std::cout << "All tests passed\n";
     return 0;
