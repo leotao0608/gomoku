@@ -417,8 +417,137 @@ main:
 Note: main.cpp, self_play.cpp, test_record.cpp and tests.cpp each have their own main(),
 so each is compiled as a separate program.
 
+## Training of CNN
+### ideas:
+
+Data variety (epsilon-greedy / weak moves)
+- sometimes play a random or non-best move so the data covers positions strong engines never reach
+- the move PLAYED can be random, but the training LABEL is always the search's best move
+- value labels: a random blunder makes earlier positions look lost; either use only positions
+  after the last random move, or use the search's evaluation score as the value target
+
+Tactical puzzles (win in 1 / win in 2)
+- take positions from real games and use the search to find ones with a forced win (VCF/VCT),
+  instead of random boards that don't look like real games
+- keep them around 10-20% of the data (or balance with sample weights), otherwise the network
+  starts seeing forced wins that aren't there
+
+Labels
+- soft policy targets: a probability for every move (MCTS visit counts, or minimax scores
+  turned into probabilities) instead of only the one best move
+- two heads trained together: policy (225 probabilities: where to play) and
+  value (-1 to 1: who is winning)
+
+Input representation
+- planes from the side to move's point of view: plane 1 = my stones, plane 2 = opponent's stones
+- optional planes: last move, a constant plane for "am I Black?"
+
+Data augmentation
+- 8 symmetries (4 rotations x mirror): every position becomes 8; transform the label the same way
+  (test this, it's an easy place for bugs)
+
+Architecture
+- small fully convolutional ResNet to start: 6-10 blocks x 64 filters
+- policy head made of convolutions, not a big dense layer
+- mask illegal moves (occupied points) before choosing a move
+
+Avoid overfitting
+- positions from the same game are almost the same, so the value head memorizes games
+- use only a few positions per game and shuffle across games
+
+Measuring strength (not just loss)
+- arena win rate vs. MinMax and MCTS, colors swapped
+- tactical test suite: how often the network's top move is the known correct move
+
+Getting stronger than the engines
+- training only on MinMax/MCTS games makes the network about as good as those engines
+- self-play loop: MCTS + CNN plays itself -> retrain on those games -> repeat
+- optional head start: train first on Gomocup game records from strong engines
+
+Suggested order
+1. data pipeline: positions -> planes, 8 symmetries, soft labels, a few positions per game
+2. small ResNet with policy + value heads, trained on engine games + ~15% puzzles
+3. evaluate: arena + tactics suite
+4. self-play loop
+
+Decided: first training data = Gomocup 2024-2026 freestyle 15x15 records (data/gomocup*.zip).
+
+### training plan:
+
+Data (Gomocup 2024-2026, Freestyle15_1/2)
+- 25,512 games: 24,514 decisive (Black 51.8%), 470 full-board ties, 494 no five (unknown), 34 illegal
+- psq_to_jsonl.py: read the zips directly -> data/records/gomocup.jsonl, one game per line
+  (source, engines, opening_len, moves [row, col], think_ms, winner)
+- psq: 1-based x,y -> {row, col} = {y-1, x-1}; winner not stored -> replay and check five
+- drop illegal games and 1,125 duplicates; keep unknown games with winner = null
+- split by GAME (not position) before anything else: 90% train / 5% val / 5% test
+- positions: every move from opening_len on (~650k). Opening moves are never labels
+- labels: policy = played move (one-hot, label smoothing 0.05);
+  value = +1 / -1 / 0 for side to move, none for unknown games (skip value loss)
+- store compact .npz (board 0/1/2, side to move, label, value); build planes when loading
+- apply one random symmetry of the 8 each time a position is loaded (board AND label)
+
+Input planes (side to move's view): my stones, opponent's stones, last move, all ones
+(the ones plane lets the network see the board edge)
+
+Model
+- stem: 3x3 conv, 64 filters -> 6 residual blocks (conv-BN-ReLU-conv-BN + skip) (~450k params)
+- policy head: 1x1 conv -> 225 logits -> mask occupied points -> softmax
+- value head: 1x1 conv -> dense 64 -> dense 1 -> tanh
+
+Training
+- loss = policy cross-entropy + c * value MSE + L2 1e-4; c = 1, lower to 0.25-0.5 if value overfits
+- Adam, lr 1e-3 -> 1e-5 (cosine), batch 256-512, 10-20 epochs, stop when val loss stops improving
+- test runs on CPU with a small subset; full runs on Colab/Kaggle GPU
+
+Evaluation
+- val: top-1 / top-3 move accuracy, value sign accuracy
+- tactics suite: immediate win found almost always
+- play: raw network vs. random, then vs. MinMax; colors swapped, 100+ games
+
+MCTS + CNN
+- PUCT selection: Q + c * P * sqrt(N_parent) / (1 + N); network value replaces rollouts
+- keep hard-coded "win now / block four" checks
+- start in Python; later export to ONNX and run in C++ with ONNX Runtime
+
+Self-play loop
+- MCTS + CNN plays itself, 200-400 simulations per move
+- 70-80% of games start from Gomocup openings, 20-30% from an empty board
+- Dirichlet noise at the root, temperature 1 for the first ~10 moves
+- labels: policy = MCTS visit counts (soft); value = result (maybe blended with search eval)
+- train on recent self-play games + some Gomocup data; new network must beat old one >= 55% to replace it
+- add search-found VCF/VCT puzzles as 10-20% of the data
+
+Early game (Gomocup openings never show the first moves)
+- opening book: Black plays the center first; White answers next to it
+- search covers early positions before the network knows them
+- self-play games from an empty board teach the network the early game
+
+Files: cnn/ board.py, psq_to_jsonl.py, dataset.py, model.py, train.py, evaluate.py,
+mcts_nn.py, self_play.py, tests/
+
+Milestones
+1. board.py passes the same cases as tests.cpp
+2. converter: 24,514 decisive games, stats match
+3. dataset + symmetry tests (transform then undo = original)
+4. loss drops on a 10k-position subset
+5. full supervised network: val metrics recorded, beats random
+6. MCTS + CNN beats MinMax
+7. self-play: round N network beats round 1
+8. (optional) ONNX + C++ MCTS gives the same moves, faster
+
+Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
+split leakage (by position instead of game), opening moves used as labels
+
+TBD: TensorFlow/Keras or PyTorch; network size (6x64 or 4x32 for quick experiments)
 
 thoughts:
 for ai training, in order to train ai to spot weeknesses, when creating chess data we can make one of the ai play moves that's not the best choice, or even write a function that detects the lose move(if we don't play there, then we would loose instantly(opponent will play there and win))...
 playing a random move some of the time = epsilon-greedy, adds variety to the data
 make special training data where you can win by playing one correct step or two steps, to train the model to play the winning step. Add weights as well. 
+
+3 Or use the search’s evaluation score as the value target instead of the final result. (try to balence these two)
+
+An optional shortcut for step 1: Gomocup publishes game records from very strong engines. Training first on those gives a much stronger starting network than games between your own early engines.
+
+Better labels: soft targets, not just the best move. Positions often have 2–3 equally good moves
