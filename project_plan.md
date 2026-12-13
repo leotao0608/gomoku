@@ -420,19 +420,19 @@ so each is compiled as a separate program.
 ## Training of CNN
 ### ideas:
 
-Data variety (epsilon-greedy / weak moves)
+Data variety (epsilon-greedy / weak moves) -- self-play stage only, not for Gomocup data
 - sometimes play a random or non-best move so the data covers positions strong engines never reach
 - the move PLAYED can be random, but the training LABEL is always the search's best move
 - value labels: a random blunder makes earlier positions look lost; either use only positions
   after the last random move, or use the search's evaluation score as the value target
 
-Tactical puzzles (win in 1 / win in 2)
+Tactical puzzles (win in 1 / win in 2) -- stage 1: measure on a tactics suite first, generate only if needed
 - take positions from real games and use the search to find ones with a forced win (VCF/VCT),
   instead of random boards that don't look like real games
 - keep them around 10-20% of the data (or balance with sample weights), otherwise the network
   starts seeing forced wins that aren't there
 
-Labels
+Labels -- stage 1: Gomocup gives one move per position; use label smoothing + aggregated repeated positions
 - soft policy targets: a probability for every move (MCTS visit counts, or minimax scores
   turned into probabilities) instead of only the one best move
 - two heads trained together: policy (225 probabilities: where to play) and
@@ -465,45 +465,129 @@ Getting stronger than the engines
 - optional head start: train first on Gomocup game records from strong engines
 
 Suggested order
-1. data pipeline: positions -> planes, 8 symmetries, soft labels, a few positions per game
-2. small ResNet with policy + value heads, trained on engine games + ~15% puzzles
-3. evaluate: arena + tactics suite
+1. stage 1 (supervised): Gomocup games -> positions -> planes, symmetries, Elo weights; train policy + value
+2. evaluate: val metrics, auto-extracted tactics suite, arena vs. MinMax
+3. MCTS + CNN
 4. self-play loop
 
 Decided: first training data = Gomocup 2024-2026 freestyle 15x15 records (data/gomocup*.zip).
 
-### training plan:
+### training plan, stage 1: supervised training on Gomocup (before self-play)
 
-Data (Gomocup 2024-2026, Freestyle15_1/2)
-- 25,512 games: 24,514 decisive (Black 51.8%), 470 full-board ties, 494 no five (unknown), 34 illegal
-- psq_to_jsonl.py: read the zips directly -> data/records/gomocup.jsonl, one game per line
-  (source, engines, opening_len, moves [row, col], think_ms, winner)
-- psq: 1-based x,y -> {row, col} = {y-1, x-1}; winner not stored -> replay and check five
-- drop illegal games and 1,125 duplicates; keep unknown games with winner = null
-- split by GAME (not position) before anything else: 90% train / 5% val / 5% test
-- positions: every move from opening_len on (~650k). Opening moves are never labels
-- labels: policy = played move (one-hot, label smoothing 0.05);
-  value = +1 / -1 / 0 for side to move, none for unknown games (skip value loss)
-- store compact .npz (board 0/1/2, side to move, label, value); build planes when loading
-- apply one random symmetry of the 8 each time a position is loaded (board AND label)
+Goal: a network that predicts strong engines' moves (policy) and who wins (value), good enough
+to guide MCTS later. This stage uses only the Gomocup files.
 
-Input planes (side to move's view): my stones, opponent's stones, last move, all ones
+What the zips contain (per year; Freestyle15_1 = top league, Freestyle15_2 = second league)
+- <league>/*.psq: one game each. Line 1 header "Piskvorky 15x15, ..."; then one move per line
+  "x,y,time_ms" (1-based, x = column, y = row); then the two engine names (Black first, White second);
+  then "-1" and info lines
+- <league>/ratings.txt: Elo of every engine in that league that year
+  (2024: _1 2187..1301, _2 2074..908; 2025: _1 2236..1191, _2 2247..618; 2026: _1 2121..942, _2 2900..560)
+- the openings file: 2024/2025 openings/openings_freestyle15.txt, 2026 openings_freestyle15_piskvork.txt
+  at the zip's top level. The 12 fixed openings of the year, one per line, coordinates relative to
+  the center ((0,0) = 1-based (8,8)), 4-25 moves each
+- result.pgn, _result.txt, log.txt: not needed (the winner comes from replaying the moves)
+- totals: 25,512 games = 24,514 decisive (Black 51.8%) + 470 full-board ties + 494 no five + 34 illegal
+
+Step 1: psq_to_jsonl.py reads the zips directly -> data/records/gomocup.jsonl, one game per line:
+| field                | from                                            | note                                   |
+-----------------------|-------------------------------------------------|----------------------------------------|
+| game_id              | year/league/file name                           | unique key                             |
+| year, league         | zip name, folder                                |                                        |
+| black, white         | the two names after the moves                   | strip the "N#" prefix if present       |
+| black_elo, white_elo | ratings.txt of the same year + league           | weight of each mover's moves           |
+| opening_len          | longest opening whose moves == game's first moves | those moves are never labels         |
+| moves                | [row, col] 0-based = [y-1, x-1]                 |                                        |
+| think_ms             | third number of each move line                  | kept for analysis, not a training input|
+| winner               | replay all moves, check five                    | "black"/"white"/"tie"(full)/null (no five: timeout or crash) |
+| n_moves              | len(moves)                                      |                                        |
+Drop: header not 15x15, illegal games (34), duplicate move sequences (1,125).
+Print stats and compare with the totals above.
+
+Step 2: split by GAME (never by position: leakage): 90% train / 5% val / 5% test, fixed seed.
+Optional check: keep one whole opening out of train to see how the net does on an unseen opening.
+
+Step 3: dataset.py builds one row PER POSITION, for every move i >= opening_len:
+- board before move i: 225 values (0 empty, 1 mine, 2 opponent's), from the side to move's view
+- last_move: point of move i-1
+- policy target: move i as an index 0..224
+- value target z: +1 if the side to move won the game, -1 if it lost, 0 tie; none if winner is null
+  (the value loss skips those rows)
+- weight w: from the MOVER's Elo (see data adjustments); moves_to_end = n_moves - i
+- game_id: for grouping and sampling only, never an input to the network
+Store as .npz (uint8 boards, int16 labels, int8 values, float16 weights, int32 game ids), ~650k rows.
+Planes are built when loading; one random symmetry of the 8 is applied to board + last_move + label.
+
+Input planes (4 x 15 x 15, side to move's view): my stones, opponent's stones, last move, all ones
 (the ones plane lets the network see the board edge)
 
-Model
-- stem: 3x3 conv, 64 filters -> 6 residual blocks (conv-BN-ReLU-conv-BN + skip) (~450k params)
-- policy head: 1x1 conv -> 225 logits -> mask occupied points -> softmax
-- value head: 1x1 conv -> dense 64 -> dense 1 -> tanh
+Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
+1. Elo weighting / filtering: the biggest lever. Freestyle15_2 holds 81% of the games but includes
+   engines down to Elo ~600, and their moves are bad labels. Start with
+   w = clip((elo_mover - 1200) / 800, 0.1, 1.0)  (Elo >= 2000 -> 1.0, Elo 1200 -> 0.1).
+   Compare with a hard filter elo_mover >= 1500. Val/test metrics use moves by Elo >= 1800
+   engines only, so "accuracy" means "plays like a strong engine".
+2. Aggregate repeated positions -> natural soft labels. Only 12 openings per year, so the first
+   positions after each opening occur in hundreds of games. Group identical positions (board + side
+   to move) within the TRAIN split; the Elo-weighted average of their one-hot labels is the target,
+   and the group counts once. Positions that occur once keep one-hot + label smoothing 0.05.
+   Fixes two things: soft labels where the data has them, and over-counting opening-adjacent positions.
+3. Value head: decisive games + ties only; at most VALUE_POS_PER_GAME = 8 positions per game enter
+   the value loss (all positions still train the policy). c = 1.0; lower to 0.25-0.5 if val value
+   loss rises while train value loss falls. Optional: value weight * (i / n_moves), since positions
+   near the end are more certain.
+4. Loser's last moves: an engine that is already lost may play anything. Down-weight the loser's
+   moves in the last 4 plies (w *= 0.3); keep the winner's.
+5. Tactics: don't generate puzzles yet. Auto-extract a tactics suite from val/test games: positions
+   where the side to move has an immediate five, or must block an opponent's four. Require top-1
+   >= 99% there; only if it is lower, oversample such positions in train.
+6. Not applicable in stage 1: epsilon-greedy / random moves (we don't generate these games);
+   soft labels from our own search (too slow for 650k positions; aggregation + smoothing instead).
+7. Keep both players' moves (the loser's are strong-engine moves until the end); colors are already
+   balanced (Black 51.8%), so no "am I Black" plane for now.
 
-Training
-- loss = policy cross-entropy + c * value MSE + L2 1e-4; c = 1, lower to 0.25-0.5 if value overfits
-- Adam, lr 1e-3 -> 1e-5 (cosine), batch 256-512, 10-20 epochs, stop when val loss stops improving
-- test runs on CPU with a small subset; full runs on Colab/Kaggle GPU
+Model (every number lives in config.py, so experiments only change numbers)
+BOARD=15, PLANES=4, FILTERS=64, BLOCKS=6, POLICY_CONV_CH=2, VALUE_CONV_CH=1, VALUE_FC=64 (~450k params)
+- stem: 3x3 conv FILTERS -> BLOCKS residual blocks (3x3 conv-BN-ReLU-3x3 conv-BN, + skip, ReLU)
+- policy head: 1x1 conv POLICY_CONV_CH -> flatten -> 225 logits; occupied points -> -inf; softmax
+- value head: 1x1 conv VALUE_CONV_CH -> flatten -> dense VALUE_FC, ReLU -> dense 1 -> tanh
+Quick-experiment size: FILTERS=32, BLOCKS=4.
 
-Evaluation
-- val: top-1 / top-3 move accuracy, value sign accuracy
-- tactics suite: immediate win found almost always
-- play: raw network vs. random, then vs. MinMax; colors swapped, 100+ games
+Training (config)
+BATCH=256, MAX_EPOCHS=20, LR=1e-3 cosine -> LR_MIN=1e-5, WEIGHT_DECAY=1e-4 (L2), LABEL_SMOOTH=0.05,
+VALUE_WEIGHT c=1.0, ELO_LOW=1200, ELO_HIGH=2000, MIN_WEIGHT=0.1, VALUE_POS_PER_GAME=8,
+LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
+- loss = weighted policy cross-entropy + c * value MSE (skipped where z is none) + L2
+- Adam; reshuffle across games every epoch; one random symmetry per sample
+- log per epoch: train/val policy loss, value loss, top-1, top-3, value sign accuracy
+- first run: 10k positions on CPU to check the pipeline; full runs on a Colab/Kaggle GPU
+- save the best checkpoint by val policy loss, together with the config used
+
+Evaluation (stage 1 is done when all pass)
+- val on Elo >= 1800 moves: top-1 and top-3 accuracy, value sign accuracy (rough expectation:
+  top-1 ~45%, top-3 ~70%, value sign > 70%; revise after the first full run)
+- tactics suite: >= 99%
+- play: raw network (argmax + hard-coded win/block check) beats random-near-stones 100%,
+  and wins >= 50% vs. MinMax depth 2, colors swapped, 100 games
+- sanity: an empty board gives a roughly symmetric policy (it was never in the data, see Early game)
+
+Files (stage 1): cnn/ config.py, board.py, psq_to_jsonl.py, dataset.py, model.py, train.py,
+evaluate.py, tests/ (board, psq parsing, Elo join, symmetries, encoding, split leakage)
+
+Milestones (stage 1)
+1. board.py passes the same cases as tests.cpp
+2. converter: 24,514 decisive games, stats match; Elo and opening_len filled for every game
+3. dataset + symmetry tests (transform then undo = original; the label moves with the board)
+4. loss drops on a 10k-position subset (CPU)
+5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
+
+Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
+split leakage (by position instead of game), opening moves used as labels, Elo joined to the wrong
+engine (names in psq vs. ratings.txt), aggregating positions across train and val
+
+Decided: PyTorch (not TensorFlow). Later export with torch.onnx for the C++ MCTS.
+
+### later stages (not part of the first training)
 
 MCTS + CNN
 - PUCT selection: Q + c * P * sqrt(N_parent) / (1 + N); network value replaces rollouts
@@ -523,23 +607,12 @@ Early game (Gomocup openings never show the first moves)
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
-Files: cnn/ board.py, psq_to_jsonl.py, dataset.py, model.py, train.py, evaluate.py,
-mcts_nn.py, self_play.py, tests/
+Files (later): cnn/ mcts_nn.py, self_play.py
 
-Milestones
-1. board.py passes the same cases as tests.cpp
-2. converter: 24,514 decisive games, stats match
-3. dataset + symmetry tests (transform then undo = original)
-4. loss drops on a 10k-position subset
-5. full supervised network: val metrics recorded, beats random
+Milestones (later)
 6. MCTS + CNN beats MinMax
 7. self-play: round N network beats round 1
 8. (optional) ONNX + C++ MCTS gives the same moves, faster
-
-Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
-split leakage (by position instead of game), opening moves used as labels
-
-TBD: TensorFlow/Keras or PyTorch; network size (6x64 or 4x32 for quick experiments)
 
 thoughts:
 for ai training, in order to train ai to spot weeknesses, when creating chess data we can make one of the ai play moves that's not the best choice, or even write a function that detects the lose move(if we don't play there, then we would loose instantly(opponent will play there and win))...
