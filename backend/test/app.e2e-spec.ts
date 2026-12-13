@@ -1,25 +1,149 @@
-import { Test, TestingModule } from '@nestjs/testing';
+/**
+ * HTTP tests: real requests to the whole app (controller, ValidationPipe, error format), with a fake AI.
+ * Run: npm run test:e2e
+ */
 import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { AiClient } from '../src/ai/ai.client';
+import { AppModule } from '../src/app.module';
+import type { Move } from '../src/game/rules';
+import type { GameView } from '../src/game/game.service';
+import type { AiMove } from '../src/opponents/opponent';
 
-describe('AppController (e2e)', () => {
+/** supertest doesn't know what the body is (type any): say so once, here. */
+const view = (res: { body: unknown }): GameView => res.body as GameView;
+import { configureApp } from '../src/setup';
+
+class FakeAi {
+  answers: (Move | Error)[] = [];
+  chooseMove(): Promise<AiMove> {
+    const next = this.answers.shift() ?? new Error('no answer queued');
+    return next instanceof Error
+      ? Promise.reject(next)
+      : Promise.resolve({ move: next, seconds: 0.01 });
+  }
+}
+
+describe('Game API (HTTP)', () => {
   let app: INestApplication<App>;
+  let ai: FakeAi;
 
   beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
+    ai = new FakeAi();
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AiClient)
+      .useValue(ai)
+      .compile();
+    app = module.createNestApplication();
+    configureApp(app); // the same settings as the real server (main.ts)
     await app.init();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterEach(() => app.close());
+
+  const create = (body: object) =>
+    request(app.getHttpServer()).post('/api/game/create').send(body);
+  const move = (body: object) =>
+    request(app.getHttpServer()).post('/api/game/move').send(body);
+
+  it('create -> 201 with an empty 15x15 board', async () => {
+    const res = await create({ humanColor: 'black' }).expect(201);
+    expect(res.body).toMatchObject({
+      status: 'playing',
+      toMove: 'black',
+      opponent: 'strong',
+      moves: [],
+    });
+    expect(view(res).board).toHaveLength(15);
+    expect(view(res).gameId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('a whole exchange: create, move -> 200 with both moves, GET shows the same game', async () => {
+    const { gameId } = view(await create({ humanColor: 'black' }));
+    ai.answers.push([6, 6]);
+    const res = await move({ gameId, row: 7, col: 7 }).expect(200);
+    expect(res.body).toMatchObject({
+      yourMove: [7, 7],
+      moves: [
+        [7, 7],
+        [6, 6],
+      ],
+      toMove: 'black',
+    });
+    expect(view(res).aiMove?.move).toEqual([6, 6]);
+
+    const got = await request(app.getHttpServer())
+      .get(`/api/game/${gameId}`)
+      .expect(200);
+    expect(view(got).moves).toEqual([
+      [7, 7],
+      [6, 6],
+    ]);
+  });
+
+  it.each([
+    ['no color', {}],
+    ['unknown color', { humanColor: 'red' }],
+    ['unknown opponent', { humanColor: 'black', opponent: 'medium' }],
+    ['an extra field', { humanColor: 'black', cheat: true }],
+  ])('create with %s -> 400', async (_, body) => {
+    await create(body).expect(400);
+  });
+
+  it.each([
+    ['the old x, y fields', { x: 7, y: 7 }],
+    ['row 15', { row: 15, col: 7 }],
+    ['a negative column', { row: 7, col: -1 }],
+    ['row as text', { row: '7', col: 7 }],
+    ['a fraction', { row: 7.5, col: 7 }],
+    ['no col', { row: 7 }],
+  ])(
+    'move with %s -> 400 (checked before the game code runs)',
+    async (_, fields) => {
+      const { gameId } = view(await create({ humanColor: 'black' }));
+      await move({ gameId, ...fields }).expect(400);
+    },
+  );
+
+  it('a gameId that is not a UUID -> 400; an unknown one -> 404', async () => {
+    await move({ gameId: 'abc', row: 7, col: 7 }).expect(400);
+    await move({
+      gameId: '00000000-0000-4000-8000-000000000000',
+      row: 7,
+      col: 7,
+    }).expect(404);
+    await request(app.getHttpServer()).get('/api/game/abc').expect(400);
+  });
+
+  it('a taken point -> 400 with a reason', async () => {
+    const { gameId } = view(await create({ humanColor: 'black' }));
+    ai.answers.push([6, 6]);
+    await move({ gameId, row: 7, col: 7 }).expect(200);
+    const res = await move({ gameId, row: 6, col: 6 }).expect(400);
+    expect((res.body as { message: string }).message).toContain(
+      'already taken',
+    );
+  });
+
+  it('AI unavailable -> 503 with a short message and NO stack trace or internals', async () => {
+    const { gameId } = view(await create({ humanColor: 'black' }));
+    ai.answers.push(new Error('connect ECONNREFUSED 127.0.0.1:8000'));
+    const res = await move({ gameId, row: 7, col: 7 }).expect(503);
+    expect(res.body).toEqual({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      message:
+        'The AI is unavailable right now. Your move was taken back; please try again.',
+    });
+    expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
+  });
+
+  it('the weak opponent (real TypeScript MinMax) answers through the API too', async () => {
+    const res = await create({ humanColor: 'white', opponent: 'weak' }).expect(
+      201,
+    );
+    expect(view(res).moves).toEqual([[7, 7]]); // its opening book: the center
   });
 });

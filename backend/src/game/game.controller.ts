@@ -1,36 +1,43 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
+import { CreateGameDto } from './dto/create-game.dto';
 import { MoveDto } from './dto/move.dto';
 import { GameService } from './game.service';
+import type { GameView } from './game.service';
 
+/**
+ * The game API (all under /api, see src/setup.ts):
+ *   POST /api/game/create  {humanColor: "black" | "white", opponent?: "strong" | "weak"}  -> 201 GameView
+ *   POST /api/game/move    {gameId, row, col}                                            -> 200 GameView
+ *   GET  /api/game/:id                                                                   -> 200 GameView
+ * Errors are normal HTTP errors {statusCode, message, error}, never stack traces:
+ *   400 bad request body / illegal move / game over, 404 unknown game, 409 a move is already running,
+ *   503 the AI is unavailable (your move is taken back)
+ */
 @Controller('game')
 export class GameController {
-  constructor(private readonly gameService: GameService) {}
+  constructor(private readonly games: GameService) {}
 
-  // @Post('move')
-  // move(@Body() moveDto: MoveDto) {
-  //   return this.gameService.handleMove(
-  //     moveDto.gameId,
-  //     moveDto.x,
-  //     moveDto.y,
-  //   );
-  // }
-  @Post('move')
-  move(@Body() moveDto: MoveDto) {
-    try {
-      const result = this.gameService.handleMove(
-        moveDto.gameId,
-        moveDto.x,
-        moveDto.y,
-      );
-      console.log('Move result:', result);
-      return result;
-    } catch (error) {
-      console.error('ERROR in handleMove:', error);
-      return { error: error.message, stack: error.stack };
-    }
-  }
   @Post('create')
-  create() {
-    return { gameId: this.gameService.createGame() };
+  create(@Body() dto: CreateGameDto): Promise<GameView> {
+    return this.games.create(dto.humanColor, dto.opponent ?? 'strong');
+  }
+
+  @Post('move')
+  @HttpCode(200) // a move changes an existing game, it doesn't create anything: 200, not 201
+  move(@Body() dto: MoveDto): Promise<GameView> {
+    return this.games.play(dto.gameId, dto.row, dto.col);
+  }
+
+  @Get(':id')
+  get(@Param('id', new ParseUUIDPipe()) id: string): GameView {
+    return this.games.get(id);
   }
 }

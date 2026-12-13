@@ -988,6 +988,32 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   %LOCALAPPDATA%\Programs\DockerDesktop\resources\bin (on PATH in new terminals).
 - **7c.** NestJS calls the AI service (strong opponent); the TS MinMax stays as the weak one; API errors
   fixed (real status codes, no stack traces); create with a color; row/col instead of x/y
+  -- done. backend/ (NestJS) is now in this repo (git subtree from gomoku-online); the old copies of
+  gomoku_MinMax.cpp/.exe in backend/ were removed (the C++ engines live in search_algorithms/).
+  New layout of backend/src:
+  - game/rules.ts: the rules in one place (0 empty / 1 Black / 2 White like board.py, makesFive,
+    fivePoints); a game is stored as its list of moves, the board is rebuilt from it.
+  - opponents/: interface Opponent { chooseMove(moves) }. weak = WeakOpponent: the old TS MinMax
+    (minmax.ts, moved out of game.service.ts) + opening book + forced moves (make five / block five).
+    strong = ai/ai.client.ts: POST {AI_URL}/move with the whole game, timeout AI_TIMEOUT_MS (env vars,
+    defaults http://localhost:8000 and 10 s), checks the answer's shape.
+  - game/game.service.ts: games in memory (Map), id = random UUID, forgotten after 2 h idle, at most
+    10,000; AI fails / times out / answers an illegal move -> your move is taken back + 503, the real
+    reason only in the server log. A second move while the AI thinks -> 409.
+  - API: POST /api/game/create {humanColor, opponent?} -> 201; POST /api/game/move {gameId, row, col}
+    -> 200; GET /api/game/:id. Each answer: {gameId, humanColor, aiColor, opponent, moves, board,
+    status, toMove, yourMove, aiMove}. Bodies checked by DTOs + ValidationPipe (unknown fields -> 400);
+    errors are {statusCode, message, error}, never stacks. src/setup.ts is shared by main.ts and tests.
+  Bug found in the old MinMax: GameOver counted the stone at (x, y) for both colors, so blocking a four
+  looked like losing -> it never blocked fours. Fixed (one line, commented). Search depth 3 -> 2:
+  depth 3 took up to 1.4 s on 5 test positions, which blocks the whole server (one JS thread);
+  depth 2 took 8-36 ms and picked the same moves in quiet positions.
+  Tests: 48 unit (rules, weak opponent, AiClient with a fake fetch, GameService with fake AIs) + 16 HTTP
+  (supertest: status codes, validation, 503 without internals); eslint + tsc clean. By hand with the
+  gomoku-ai container: a whole game vs the strong AI (about 0.5-0.75 s per move round trip, lost by
+  the naive test player in 22 moves), one vs the weak AI, and AI container stopped -> 503, game
+  unchanged, the same move works after a restart.
+  The frontend still sends {x, y}: it gets 400 until 7d.
 - **7d.** frontend playable against the AI locally (both colors)
 - **7e.** docker compose up runs the whole app locally; load test: 10 games at once
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
