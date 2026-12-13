@@ -515,7 +515,8 @@ Step 3: dataset.py builds one row PER POSITION, for every move i >= opening_len:
   (the value loss skips those rows)
 - weight w: from the MOVER's Elo (see data adjustments); moves_to_end = n_moves - i
 - game_id: for grouping and sampling only, never an input to the network
-Store as .npz (uint8 boards, int16 labels, int8 values, float16 weights, int32 game ids), ~1.04M rows.
+Store as .npz (uint8 boards, int16 labels, int8 values, float32 weights, int32 game ids), ~1.04M rows.
+value_mask (the <= 8 value rows per game) is drawn once with a fixed seed, not per epoch.
 Planes are built when loading; one random symmetry of the 8 is applied to board + last_move + label.
 
 Input planes (4 x 15 x 15, side to move's view): my stones, opponent's stones, last move, all ones
@@ -587,7 +588,12 @@ Milestones (stage 1)
 2. converter: done. data/records/gomocup.jsonl = 24,196 games after dropping 34 illegal + 1,282 duplicates:
    23,389 decisive (Black 51.6%), 470 ties, 337 no five; 1,036,620 positions after the opening;
    opening matched for every game; Elo missing only for FIGRID and MONAS
-3. dataset + symmetry tests (transform then undo = original; the label moves with the board)
+3. dataset: done. data/dataset/{train,val,test}.npz = 931,753 / 52,851 / 52,016 rows
+   (21,776 / 1,210 / 1,210 games); value rows 171,503 / 9,495 / 9,558; train rows by Elo >= 2200: 118,805;
+   mean weight 0.40 (34% of train rows at MIN_WEIGHT 0.1). Checked on all rows: label on an empty point,
+   stone counts consistent, last move = opponent stone. Build 10 s; DataLoader ~10 ms per batch of 256.
+   Not done yet: aggregating repeated positions (adjustment 2) -- add after the first baseline run,
+   so its gain can be measured.
 4. loss drops on a 10k-position subset (CPU)
 5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
 

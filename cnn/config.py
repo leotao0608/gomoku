@@ -1,0 +1,46 @@
+"""
+Every number used by stage 1 (see project_plan.md, "training plan, stage 1").
+Experiments change numbers here, not code.
+"""
+from pathlib import Path
+
+# ---------- paths (relative to the gomoku folder) ----------
+RECORDS = Path("data/records/gomocup.jsonl")   # written by psq_to_jsonl.py
+ELO_FILE = Path("data/records/elo.json")       # written by elo.py
+DATASET_DIR = Path("data/dataset")             # train.npz / val.npz / test.npz, written by dataset.py
+
+# ---------- board / input ----------
+BOARD = 15
+PLANES = 4          # my stones, opponent's stones, last move, all ones
+
+# ---------- split (by game) ----------
+SEED = 42
+VAL_FRACTION = 0.05
+TEST_FRACTION = 0.05
+
+# ---------- sample weights ----------
+# w = clip((elo_mover - ELO_LOW) / (ELO_HIGH - ELO_LOW), MIN_WEIGHT, 1.0), with the fitted Elo from elo.py
+ELO_LOW = 1200
+ELO_HIGH = 2200
+MIN_WEIGHT = 0.1
+LOSER_LAST_PLIES = 4     # the loser's moves in the last 4 plies of a decisive game ...
+LOSER_WEIGHT = 0.3       # ... get their weight multiplied by this
+VALUE_POS_PER_GAME = 8   # at most this many positions per game enter the value loss
+EVAL_MIN_ELO = 2200      # val/test accuracy is measured on moves by engines at least this strong
+
+# ---------- model ----------
+FILTERS = 32             # stage 1 starts small for the CPU; 64 if 4x32 isn't good enough
+BLOCKS = 4               # 6 later
+POLICY_CONV_CH = 2
+VALUE_CONV_CH = 1
+VALUE_FC = 64
+
+# ---------- training ----------
+BATCH = 256
+MAX_EPOCHS = 20
+LR = 1e-3
+LR_MIN = 1e-5
+WEIGHT_DECAY = 1e-4
+LABEL_SMOOTH = 0.05
+VALUE_WEIGHT = 1.0
+EARLY_STOP_PATIENCE = 3
