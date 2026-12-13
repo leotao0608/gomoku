@@ -167,6 +167,7 @@ def main() -> None:
         model.train()
         t0 = time.time()
         totals = {"loss": 0.0, "policy": 0.0, "value": 0.0}
+        window = {"loss": 0.0, "policy": 0.0, "value": 0.0}   # sums over the last 100 batches
         for step, (x, policy, value, mask, weight) in enumerate(loader):
             if step >= steps_per_epoch:
                 break
@@ -183,11 +184,21 @@ def main() -> None:
             totals["loss"] += loss.item()
             totals["policy"] += p_loss.item()
             totals["value"] += v_loss.item()
+            for key, item in (("loss", loss), ("policy", p_loss), ("value", v_loss)):
+                window[key] += item.item()
             if (step + 1) % 100 == 0:
                 per_batch = (time.time() - t0) / (step + 1)
                 print(f"  epoch {epoch} batch {step + 1}/{steps_per_epoch}: loss {totals['loss'] / (step + 1):.3f}, "
                       f"{per_batch * 1000:.0f} ms/batch, epoch ETA {per_batch * steps_per_epoch / 60:.1f} min",
                       flush=True)
+                # the mean of only the LAST 100 batches (the printed loss is the mean since the epoch began),
+                # for plot_log.py
+                with (args.out / "steps.jsonl").open("a", encoding="utf-8") as log:
+                    log.write(json.dumps({"epoch": epoch, "batch": step + 1,
+                                          "progress": epoch + (step + 1) / steps_per_epoch,
+                                          "lr": scheduler.get_last_lr()[0], "ms_per_batch": per_batch * 1000,
+                                          **{k: v / 100 for k, v in window.items()}}) + "\n")
+                window = {"loss": 0.0, "policy": 0.0, "value": 0.0}
 
         train_time = time.time() - t0
         train = {k: v / steps_per_epoch for k, v in totals.items()}

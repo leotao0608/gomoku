@@ -601,6 +601,15 @@ Milestones (stage 1)
    (early stopping may end sooner). DataLoader workers don't help (2 workers: ~240 ms).
    Label smoothing is spread over LEGAL points only; occupied logits are -1e9 (not -inf, avoids NaN).
 5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
+   run1 (4x32, Elo weighting, all config defaults) done: 20 epochs, 4.7 h on the CPU, val improved EVERY
+   epoch, best.pt = epoch 19. val policy loss 1.692, top1 51.1%, top3 73.8%, strong (Elo >= 2200) top1 51.4%,
+   top3 71.9%, value loss 0.568, value sign 77.7%. Still improving slightly at the end and no train/val
+   divergence -> no overfitting; more capacity (6x64) or more epochs could still help.
+   Val value loss jumped at epochs 3-4 (0.66 -> 0.75) while the LR was high, then recovered.
+   Epochs slowed to ~300 ms/batch while the laptop was idle on the "Balanced" power mode (Windows moves
+   background work to E-cores); ~13.4 min/epoch otherwise.
+   Still to do: evaluate.py (tactics suite, games vs. random / MinMax depth 2, held-out opening),
+   Elo weight vs. hard filter.
 
 Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
 split leakage (by position instead of game), opening moves used as labels, Elo joined to the wrong
