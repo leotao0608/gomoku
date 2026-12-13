@@ -1013,8 +1013,32 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   gomoku-ai container: a whole game vs the strong AI (about 0.5-0.75 s per move round trip, lost by
   the naive test player in 22 moves), one vs the weak AI, and AI container stopped -> 503, game
   unchanged, the same move works after a restart.
-  The frontend still sends {x, y}: it gets 400 until 7d.
+  The frontend still sends {x, y}: it gets 400 until 7d. (Fixed in 7d.)
 - **7d.** frontend playable against the AI locally (both colors)
+  -- done. Ports: the site (Nuxt) on 3000, the backend on 3001 (it was 3000 too: they collided). Nuxt
+  forwards /api/** to BACKEND_URL (env var, default http://localhost:3001), so the browser only ever
+  talks to one address (no CORS).
+  frontend/app:
+  - composables/useGame.ts: all the logic, no HTML (state + actions: newGame, play, resume, leave).
+    fetch and localStorage are passed in, so the tests can pass fakes.
+  - components: SetupPanel (choose color + strong/weak), GameBoard (stones on the line crossings,
+    A-O / 15-1 labels, star points, red dot on the last move, the winning five outlined, a faint
+    preview stone under the mouse), GameStatus (whose turn, "AI played H9 · forced · 0.58 s", errors,
+    New game).
+  - your stone shows at once (optimistic); clicks are blocked while waiting and after the game ends.
+  - errors on the page, no alert(): 503 -> stone removed + "AI unavailable, try again"; 404 -> back to
+    the start screen, "game expired"; server unreachable -> "can't reach the server".
+  - resume after a reload: {gameId, last q} in localStorage, then GET /api/game/:id. If the server
+    forgot the game -> start screen; if the server is down -> the save is kept for later.
+  - "Show win rate" button (strong AI only): your win rate = 1 - the AI's = (1 - q) / 2, from the AI's
+    last searched move (book and forced moves have no q, so the last value stays); a draw counts as
+    half. At the end: 100 / 0 / 50 %. It is the network+search's estimate, not a measured probability.
+  Tests: Vitest, 20 tests on useGame (fake server + fake storage); `npx nuxi typecheck` clean (added
+  vitest, vue-tsc, typescript, @types/node as dev packages; scripts `npm test`, `npm run typecheck`).
+  By hand in the browser with the AI container: Black vs strong (win rate 72% after 3 moves, lost on
+  purpose: "The AI won." + five outlined, later clicks ignored), page reload keeps the game, White vs
+  weak (win-rate button disabled), AI container stopped -> message + stone taken back, phone width
+  (375 px) fits.
 - **7e.** docker compose up runs the whole app locally; load test: 10 games at once
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
