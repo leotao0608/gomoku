@@ -6,7 +6,9 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs'],
+    // minmax.ts: the first version's MinMax, kept as it was written (tabs, its own style: 465 lint
+    // findings, 422 of them only formatting). Its behaviour is tested in weak.opponent.spec.ts.
+    ignores: ['eslint.config.mjs', 'src/opponents/minmax.ts'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

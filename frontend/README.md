@@ -1,75 +1,15 @@
-# Nuxt Minimal Starter
+# frontend (Nuxt)
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+The website: choose a color and an opponent, play on the board, show the win rate. All game logic
+is in `app/composables/useGame.ts`; the components in `app/components` only draw it.
+`/api/...` requests are forwarded to the backend by `server/api/[...path].ts`.
 
-## Setup
-
-Make sure to install dependencies:
-
-```bash
-# npm
-npm install
-
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
+```powershell
+npm ci                 # once
+npm run dev            # http://localhost:3000 (needs the backend on 3001)
+npm test               # tests (Vitest)
+npm run typecheck
 ```
 
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+Setting (environment variable): `NUXT_BACKEND_URL` (http://localhost:3001).
+The whole app runs with `docker compose up` from the gomoku folder.

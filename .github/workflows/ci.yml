@@ -1,0 +1,122 @@
+# CI (stage 3, milestone 7g): GitHub runs this on its own Linux machines after every push and on every
+# pull request. Each job is a separate machine; they run at the same time. The commit gets a ✓ only if
+# ALL jobs pass; click the ✗ on GitHub (Actions tab) to see which step failed and its output.
+#
+#   cpp       C++ engines: compile with g++ and run tests.cpp
+#   python    the CNN code + the AI service (pytest), incl. the game against the C++ engine
+#   backend   NestJS: lint, compile, unit tests, HTTP tests
+#   frontend  Nuxt: type check, tests, production build
+#   app       only if all of the above pass: docker compose builds and starts the WHOLE app, then
+#             tools/smoke_test.mjs plays through it like a browser
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: # a "Run workflow" button on GitHub, to run it by hand
+
+# a newer push to the same branch cancels the older run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# the jobs only read the code; they can't change the repo
+permissions:
+  contents: read
+
+jobs:
+  cpp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: search_algorithms
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the tests (asserts stay on, so no -DNDEBUG)
+        run: g++ -std=c++17 -O2 -Wall tests.cpp board.cpp MinMax.cpp MCTS.cpp -o tests
+      - name: Run the tests
+        run: ./tests
+      - name: Build engine_cli (evaluate.py's C++ players)
+        run: mkdir -p build && g++ -std=c++17 -O2 engine_cli.cpp board.cpp MinMax.cpp MCTS.cpp -o build/engine_cli.exe
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13' # the same as the AI service's Docker image
+          cache: pip
+          cache-dependency-path: ai_service/requirements*.txt
+      - name: Install packages (CPU-only torch, like the Docker image)
+        run: pip install -r ai_service/requirements-test.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Build engine_cli, so the test against the C++ engine runs instead of being skipped
+        run: |
+          mkdir -p search_algorithms/build
+          cd search_algorithms
+          g++ -std=c++17 -O2 engine_cli.cpp board.cpp MinMax.cpp MCTS.cpp -o build/engine_cli.exe
+      - name: Run all Python tests
+        run: python -m pytest -q -p no:cacheprovider
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24 # the same as the Docker images
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Lint (check only; locally `npm run lint` also fixes)
+        run: npx eslint "{src,apps,libs,test}/**/*.ts"
+      - name: Compile (also the type check)
+        run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: HTTP tests
+        run: npm run test:e2e
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  app:
+    needs: [cpp, python, backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the three images and start the app (waits until all are healthy)
+        run: docker compose up --build -d --wait
+      - name: Smoke test through the website
+        run: node tools/smoke_test.mjs http://127.0.0.1:3000
+      - name: Show the logs (only if something failed)
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop the app
+        if: always()
+        run: docker compose down

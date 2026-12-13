@@ -9,7 +9,7 @@ Include dependencies (arrow = `#includes`):
 ```
 board.h  <-  player.h  <-  MinMax.h, MCTS.h
 board.h, player.h  <-  game.h
-game.h, player.h, MinMax.h, MCTS.h  <-  main.cpp, self_play.cpp
+game.h, player.h, MinMax.h, MCTS.h  <-  main.cpp
 ```
 
 public vs. private rule of thumb:
@@ -444,29 +444,15 @@ main:
 - print instructions
 - create a Game and run it
 
-### self_play.cpp
+### self_play.cpp and test_record.cpp (dropped 2026-12-13)
 
-`#includes`:
+Planned as C++ programs: run many AI vs. AI games and save them to data/, then check the records.
+Never written (both files were empty), so they were removed. Self-play is now done in Python with
+the network (stage 4, cnn/self_play.py). The checks planned for test_record still apply there:
 
-- game.h
-- MinMax.h
-- MCTS.h
-
-main:
-
-- run many AI vs. AI games with Game
-- save each game's moves and winner to data/
-- record format: TBD (decide before writing this and test_record)
-- add seed(distinct)
-
-### test_record.cpp
-
-main:
-
-- read the records in data/
-- check each game is valid: moves on the board, no point played twice,
+- each game is valid: moves on the board, no point played twice,
   game ends at the first five in a row, recorded winner is correct
-- print stats: win rate for Black vs. White, average game length, duplicate games
+- stats: win rate for Black vs. White, average game length, duplicate games
 
 (I also want this to test the quality of the data I have. Like returning stats of certain types of game records, which will be helpful in future training.)
 
@@ -479,7 +465,7 @@ main:
 - would_win: four directions, a gap filled in the middle, doesn't change the board
 - MCTS: take an immediate win, block a four, always a legal move, same seed -> same move
 
-Note: main.cpp, self_play.cpp, test_record.cpp and tests.cpp each have their own main(),
+Note: main.cpp, engine_cli.cpp and tests.cpp each have their own main(),
 so each is compiled as a separate program.
 
 ## Training of CNN
@@ -1076,8 +1062,26 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
 - **7g.** CI: tests run on every push
+  -- written (2026-12-13); the first run on GitHub is still to check (after the push: Actions tab).
+  .github/workflows/ci.yml, on every push / pull request / by hand ("Run workflow"); 5 jobs on
+  GitHub's Ubuntu machines, the first 4 at the same time:
+  - cpp: g++ builds and runs tests.cpp (asserts on), builds engine_cli
+  - python: Python 3.13 + CPU torch (like the image), builds engine_cli so the game against the C++
+    engine runs too, then all Python tests
+  - backend: npm ci, eslint (check only), compile, unit + HTTP tests
+  - frontend: npm ci, type check, tests, production build
+  - app (only if all 4 pass): `docker compose up --build -d --wait`, then tools/smoke_test.mjs plays
+    through the site (site -> backend -> AI service, strong and weak, a bad move -> clean 400);
+    on failure it prints the containers' logs
+  A newer push cancels the older run; the jobs can only read the repo.
+  backend/src/opponents/minmax.ts (the old MinMax, 465 lint findings, 422 only formatting) is left
+  out of lint on purpose; its behaviour is tested in weak.opponent.spec.ts.
+  Checked before pushing: the YAML parses (a step name with ": " in it would have broken the whole
+  file), the C++ commands build and pass, all Python tests pass on Linux from a clean `git archive`
+  of the commit (189 + the engine test, which needs engine_cli built), compose + smoke test pass and
+  the smoke test fails (exit 1) when the backend is stopped.
 
-After 7f: PostgreSQL (save games), accounts, online PvP (old plan in gomoku-online/docs/PROJECT_PLAN.md)
+After 7f: PostgreSQL (save games), accounts, online PvP (old plan in docs/web_plan_2026-10.md)
 
 ### later stages
 
