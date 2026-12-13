@@ -551,7 +551,7 @@ BOARD=15, PLANES=4, FILTERS=64, BLOCKS=6, POLICY_CONV_CH=2, VALUE_CONV_CH=1, VAL
 - stem: 3x3 conv FILTERS -> BLOCKS residual blocks (3x3 conv-BN-ReLU-3x3 conv-BN, + skip, ReLU)
 - policy head: 1x1 conv POLICY_CONV_CH -> flatten -> 225 logits; occupied points -> -inf; softmax
 - value head: 1x1 conv VALUE_CONV_CH -> flatten -> dense VALUE_FC, ReLU -> dense 1 -> tanh
-Quick-experiment size: FILTERS=32, BLOCKS=4.
+Stage 1 starts with FILTERS=32, BLOCKS=4 (CPU); 6x64 only if 4x32 isn't good enough.
 
 Training (config)
 BATCH=256, MAX_EPOCHS=20, LR=1e-3 cosine -> LR_MIN=1e-5, WEIGHT_DECAY=1e-4 (L2), LABEL_SMOOTH=0.05,
@@ -560,7 +560,9 @@ LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
 - loss = weighted policy cross-entropy + c * value MSE (skipped where z is none) + L2
 - Adam; reshuffle across games every epoch; one random symmetry per sample
 - log per epoch: train/val policy loss, value loss, top-1, top-3, value sign accuracy
-- first run: 10k positions on CPU to check the pipeline; full runs on a Colab/Kaggle GPU
+- decided: stage 1 trains on the laptop CPU (i5-12500H, 16 GB RAM); Colab/Kaggle GPU only if too slow
+- first run: 10k positions to check the pipeline; time 100 batches before a full run;
+  save a checkpoint every epoch so an interrupted run can resume
 - save the best checkpoint by val policy loss, together with the config used
 
 Evaluation (stage 1 is done when all pass)
