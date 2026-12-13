@@ -1,12 +1,9 @@
-# What the AI service needs (stage 3). Install the CPU-only torch build: much smaller than the default
-# one, which also brings CUDA (GPU) libraries the server doesn't have:
+# What the AI service needs to run (stage 3). Install the CPU-only torch build: much smaller than the
+# default one, which also brings CUDA (GPU) libraries the server doesn't have:
 #   pip install -r ai_service/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
-# Versions are the ones tested on the laptop (Python 3.13).
+# Versions are the ones tested on the laptop (Python 3.13). The tests' extra packages are in
+# requirements-test.txt.
 torch==2.15.0
 numpy==2.5.5
 fastapi==0.168.0
 uvicorn==0.56.0
-
-# only for the tests (FastAPI's TestClient uses it); not needed on the server
-httpx==0.29.0
-pytest

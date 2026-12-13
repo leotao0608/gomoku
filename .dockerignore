@@ -1,0 +1,12 @@
+# What `docker build` may see (the "build context"). Allow-list: ignore EVERYTHING, then let in only
+# what an image needs. So data/ (GBs of records and datasets), .venv/, .git/, build outputs and any
+# secret file can never end up in an image by accident.
+*
+!cnn/
+!ai_service/
+!models/
+
+# never needed inside an image
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

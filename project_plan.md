@@ -969,6 +969,19 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   a mid-game move with 400 simulations took 0.65 s.
   Note: starlette warns that its TestClient will want `httpx2` instead of `httpx` later (only a warning).
 - **7b.** AI service in Docker: docker run, POST /move works; report image size and time per move
+  -- done. ai_service/Dockerfile with 3 stages: base (python:3.13-slim + CPU torch + code + model),
+  test (`--target test`: + httpx, pytest) and server (default: user `app`, not root; HEALTHCHECK on
+  /health; uvicorn on 0.0.0.0:8000). .dockerignore is an allow-list (only cnn/, ai_service/, models/),
+  so data/, .venv/, .git/ can't get in. Test packages moved to ai_service/requirements-test.txt.
+  First build of both images: 99 s. All 28 tests pass inside Linux.
+  Image: 1.52 GB; the pip layer is 1.06 GB, CPU torch alone ~810 MB (option later: ONNX Runtime
+  instead of torch for playing, much smaller). Container healthy after 4 s, 175 MB of memory.
+  Speed, 36 real positions, 400 simulations, 1 thread: Docker 0.49 s per searched move (0.36 s per
+  request incl. forced/book moves), the same moves as the native service. The native uvicorn on
+  Windows was 1.2-1.5 s: Windows runs background processes on the E-cores ("Balanced" power mode),
+  not Docker's Linux VM; a direct foreground benchmark was also 0.49 s.
+  Docker Desktop is installed per-user: docker.exe is in
+  %LOCALAPPDATA%\Programs\DockerDesktop\resources\bin (on PATH in new terminals).
 - **7c.** NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
 - **7d.** frontend playable against the AI locally (both colors)
 - **7e.** docker compose up runs the whole app locally; load test: 10 games at once

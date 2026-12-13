@@ -1,0 +1,5 @@
+# The service's packages + what the tests need. Used by the Dockerfile's "test" stage and on the laptop:
+#   pip install -r ai_service/requirements-test.txt --extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+httpx==0.29.0
+pytest==9.2.0
