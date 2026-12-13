@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 let balence_coefficient: number = 1.1;
+let searchStartTime: number = 0;
+const SEARCH_TIMEOUT_MS: number = 20000; // 20s constraint
 const INT_MIN = -(2 ** 31); 
 const INT_MAX = 2 ** 31 - 1;
 class chessBoard{
@@ -197,12 +199,16 @@ class Node{
 			candidate_moves_str.add
             (`${Math.floor(this.size/2)},${Math.floor(this.size/2)}`);
 		}
+		// for(let can of candidate_moves_str){
+        //     const [x, y] = can.split(",").map(Number);
+        //     candidate_moves.add([x, y]);
+        // }
+		// for(let move of candidate_moves){
+		// 	moves.push(move);
+		// }
 		for(let can of candidate_moves_str){
-            const [x, y] = can.split(",").map(Number);
-            candidate_moves.add([x, y]);
-        }
-		for(let move of candidate_moves){
-			moves.push(move);
+			const [x, y] = can.split(",").map(Number);
+			moves.push([x, y]);
 		}
 		return moves;
 	}
@@ -424,6 +430,9 @@ class Node{
 // MinMax algorithm + Alpha-Beta pruning
 function alphaBetaMinMax(node: Node, depth: number, alpha: number, beta: number, maximizing_player: boolean, ai_player: number): number{
 	// Termination conditions
+	if (Date.now() - searchStartTime > SEARCH_TIMEOUT_MS) {
+		return node.evaluateBoard(ai_player, node.lastX, node.lastY);
+	}
 	if(depth==0 || node.GameOver(ai_player, node.lastX, node.lastY) || node.GameOver(-ai_player, node.lastX, node.lastY)){
 		return node.evaluateBoard(ai_player, node.lastX, node.lastY);
 	}
@@ -479,6 +488,7 @@ function alphaBetaMinMax(node: Node, depth: number, alpha: number, beta: number,
 	}
 }
 function AIBestMove(board: Array<Array<number>>, current_player: number, search_depth: number): [number, number]{
+	searchStartTime = Date.now();
 	let node = new Node(board, current_player, -1, -1);
 	let valid_moves: Array<[number, number]> = node.getValidMoves();
 	

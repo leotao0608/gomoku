@@ -6,13 +6,28 @@ import { GameService } from './game.service';
 export class GameController {
   constructor(private readonly gameService: GameService) {}
 
+  // @Post('move')
+  // move(@Body() moveDto: MoveDto) {
+  //   return this.gameService.handleMove(
+  //     moveDto.gameId,
+  //     moveDto.x,
+  //     moveDto.y,
+  //   );
+  // }
   @Post('move')
   move(@Body() moveDto: MoveDto) {
-    return this.gameService.handleMove(
-      moveDto.gameId,
-      moveDto.x,
-      moveDto.y,
-    );
+    try {
+      const result = this.gameService.handleMove(
+        moveDto.gameId,
+        moveDto.x,
+        moveDto.y,
+      );
+      console.log('Move result:', result);
+      return result;
+    } catch (error) {
+      console.error('ERROR in handleMove:', error);
+      return { error: error.message, stack: error.stack };
+    }
   }
   @Post('create')
   create() {
