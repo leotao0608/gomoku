@@ -31,7 +31,7 @@ EVAL_MIN_ELO = 2200      # val/test accuracy is measured on moves by engines at 
 # ---------- model ----------
 FILTERS = 32             # stage 1 starts small for the CPU; 64 if 4x32 isn't good enough
 BLOCKS = 4               # 6 later
-POLICY_CONV_CH = 2s
+POLICY_CONV_CH = 2
 VALUE_CONV_CH = 1
 VALUE_FC = 64
 
@@ -51,3 +51,10 @@ C_PUCT = 1.5             # how much the prior P counts against the value Q found
 FPU_REDUCTION = 0.2      # an unvisited move starts at (parent's value - this)
 MAX_CHILDREN = 40        # keep only the most likely moves by prior (forced moves are always kept)
 SEARCH_THREADS = 4       # torch threads while searching (measured: 4-8 is faster than 12)
+
+# ---------- stage 3: the AI service (ai_service/app.py) ----------
+SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
+SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (~0.5 s on one server vCPU)
+MAX_SIMULATIONS = 1600   # a request asking for more gets this many (protects the server's CPU)
+SERVE_THREADS = 1        # torch threads per search: 4 threads were only 25% faster for 3x the CPU;
+                         # to serve more players at once, run more worker processes instead

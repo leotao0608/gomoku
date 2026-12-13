@@ -1,0 +1,126 @@
+"""
+Stage 3: the AI (network + MCTS from stage 2) as a small web service. Only NestJS calls it; it is not
+reachable from the internet.
+
+    POST /move     {"moves": [[7, 7], [7, 8]], "simulations": 400}  ->  the move for the side to move
+    GET  /health   is the service up, and which model it plays with
+
+The service remembers nothing between requests (stateless): every request carries the whole game from
+the first move, Black first, as [row, col] 0-based (the same as cnn/board.py). So a restart in the middle
+of a game loses nothing. Answers:
+    200  the move, plus how it was found (opening book, forced, or searched: visits and q)
+    400  the moves are wrong: off the board, a point played twice, the game is already over, board full
+    422  the JSON has the wrong shape (FastAPI checks this by itself, from MoveRequest below)
+
+Run from the gomoku folder (venv active):
+    uvicorn ai_service.app:app --port 8000
+then open http://127.0.0.1:8000/docs: FastAPI makes a page there to send test requests from the browser.
+"""
+import threading
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from cnn import config
+from cnn.board import SIZE, Board
+from cnn.export_model import load_exported
+from cnn.mcts_nn import NetMCTSPlayer
+from cnn.play import BookPlayer
+
+
+# ---------- what a request and an answer look like ----------
+# FastAPI reads these classes to check every request (wrong shape -> 422) and to write the /docs page.
+
+class MoveRequest(BaseModel):
+    moves: list[tuple[int, int]] = Field(
+        default_factory=list, max_length=SIZE * SIZE,
+        description="every move so far, Black's first move first, as [row, col] 0-based",
+        examples=[[[7, 7], [7, 8], [8, 8]]])
+    simulations: int | None = Field(
+        default=None, ge=1,
+        description=f"search simulations (default {config.SERVE_SIMULATIONS}, at most {config.MAX_SIMULATIONS})")
+
+
+class MoveResponse(BaseModel):
+    move: tuple[int, int] = Field(description="[row, col] of the AI's move")
+    book: bool = Field(description="taken from the opening book (the first two moves of a game)")
+    forced: bool = Field(description="win now or the only block: found in code, no search")
+    q: float | None = Field(description="the AI's expected result after this move, -1 (lost) .. +1 (won)")
+    visits: int | None = Field(description="how many simulations went through this move")
+    simulations: int = Field(description="simulations used (after the cap)")
+    seconds: float
+    model: str
+
+
+# ---------- the game so far ----------
+
+def replay(moves: list[tuple[int, int]]) -> Board:
+    """The board after `moves`. ValueError with a short reason if the list isn't a game still going on."""
+    board = Board()
+    for i, (r, c) in enumerate(moves, start=1):
+        if not (0 <= r < SIZE and 0 <= c < SIZE):
+            raise ValueError(f"move {i} [{r}, {c}] is off the board (rows and columns are 0-{SIZE - 1})")
+        if not board.is_valid((r, c)):
+            raise ValueError(f"move {i} [{r}, {c}] is on a point that is already taken")
+        board.play((r, c))
+        if board.check_win((r, c)):
+            raise ValueError(f"the game is already over: move {i} made five in a row")
+    if board.is_full():
+        raise ValueError("the board is full: the game is over (a tie)")
+    return board
+
+
+# ---------- the AI ----------
+
+class AI:
+    """The model, loaded once per process, and the player that uses it."""
+
+    def __init__(self) -> None:
+        self.model, self.info = load_exported(config.SERVE_MODEL)
+        self.search = NetMCTSPlayer(self.model, simulations=config.SERVE_SIMULATIONS, threads=config.SERVE_THREADS)
+        self.player = BookPlayer(self.search)      # the same player as play.py
+        # FastAPI runs plain `def` endpoints in several threads at once, but one search must not run
+        # while another one is using the same player: requests take turns (more players at once =
+        # more worker processes, each with its own AI)
+        self.lock = threading.Lock()
+
+    def choose(self, board: Board, simulations: int) -> MoveResponse:
+        with self.lock:
+            self.search.mcts.simulations = simulations
+            t0 = time.perf_counter()
+            move = self.player.choose(board)
+            seconds = time.perf_counter() - t0
+            info = dict(self.player.last)
+        return MoveResponse(move=move, book=bool(info.get("book")), forced=bool(info.get("forced")),
+                            q=info.get("q"), visits=info.get("visits"), simulations=simulations,
+                            seconds=round(seconds, 3), model=self.info["name"])
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.ai = AI()             # runs once when the service starts, before the first request
+    yield
+
+
+app = FastAPI(title="Gomoku AI service", lifespan=lifespan,
+              description="The stage 2 AI (network + MCTS). Internal: only the game backend calls it.")
+
+
+@app.post("/move", response_model=MoveResponse)
+def move(request: MoveRequest, http: Request) -> MoveResponse:
+    """The AI's move for the side to move after `moves`."""
+    try:
+        board = replay(request.moves)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    simulations = min(request.simulations or config.SERVE_SIMULATIONS, config.MAX_SIMULATIONS)
+    return http.app.state.ai.choose(board, simulations)
+
+
+@app.get("/health")
+def health(http: Request) -> dict:
+    ai = http.app.state.ai
+    return {"ok": True, "model": ai.info["name"], "epoch": ai.info["epoch"],
+            "default_simulations": config.SERVE_SIMULATIONS, "max_simulations": config.MAX_SIMULATIONS}

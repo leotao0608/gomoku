@@ -894,9 +894,10 @@ Laptop, 400 simulations, 36 real positions; forced moves cost ~0:
 
 ```
 POST /move   {"moves": [[row, col], ...], "simulations": 400}
-         ->  {"move": [row, col], "forced": false, "q": 0.12, "visits": 310, "simulations": 400,
-              "seconds": 0.41, "model": "run1"}
-GET  /health ->  {"ok": true, "model": "run1", "workers": N}
+         ->  {"move": [row, col], "book": false, "forced": false, "q": 0.12, "visits": 310,
+              "simulations": 400, "seconds": 0.41, "model": "run1"}
+GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations": 400,
+                  "max_simulations": 1600}
 ```
 
 - moves: every move from the start, Black first; (row, col) 0-based, like board.py
@@ -958,6 +959,15 @@ GET  /health ->  {"ok": true, "model": "run1", "workers": N}
 #### Milestones (stage 3)
 
 - **7a.** export_model.py + ai_service with tests pass; the service plays the same moves as play.py
+  -- done. `python -m cnn.export_model`: best.pt 2,294 KB -> models/run1.pt 770 KB, same outputs
+  (loads with weights_only=True). ai_service/app.py: FastAPI, model loaded once at startup, the same
+  player as play.py (BookPlayer + NetMCTSPlayer, 1 thread), one search at a time per process (a lock).
+  Settings in config.py: SERVE_MODEL, SERVE_SIMULATIONS=400, MAX_SIMULATIONS=1600, SERVE_THREADS=1.
+  Tests: 23 in ai_service/tests/test_app.py (incl. same move as play.py's player on 3 positions, full
+  board -> 400) + 5 in cnn/tests/test_export_model.py; all 189 Python tests pass. Run by hand with
+  `uvicorn ai_service.app:app --port 8000`: /health, /move, 400 / 422 answers and /docs all work;
+  a mid-game move with 400 simulations took 0.65 s.
+  Note: starlette warns that its TestClient will want `httpx2` instead of `httpx` later (only a warning).
 - **7b.** AI service in Docker: docker run, POST /move works; report image size and time per move
 - **7c.** NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
 - **7d.** frontend playable against the AI locally (both colors)
