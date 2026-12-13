@@ -124,6 +124,14 @@ def test_match_counts_add_up(model):
     assert r["wins_as_black"] + r["wins_as_white"] == r["wins"]
 
 
+def test_match_reports_progress_after_every_game(model):
+    lines = []
+    match(NetPlayer(model), RandomNearPlayer(seed=0), [[(7, 7)], [(7, 7), (7, 8)]], progress=lines.append)
+    assert len(lines) == 4
+    assert "game   1/4" in lines[0] and "as Black" in lines[0]
+    assert "game   4/4" in lines[3] and "as White" in lines[3]
+
+
 def test_gomocup_openings_are_unique():
     records = [{"moves": [[7, 7], [7, 8], [1, 1]], "opening_len": 2},
                {"moves": [[7, 7], [7, 8], [2, 2]], "opening_len": 2},

@@ -242,22 +242,38 @@ def play_game(black, white, opening: list[tuple[int, int]]) -> tuple[str, list[t
             return "tie", list(board.moves())
 
 
-def match(a, b, openings: list[list[tuple[int, int]]]) -> dict:
-    """Each opening twice, a as Black then a as White. Counts from a's side."""
+def match(a, b, openings: list[list[tuple[int, int]]], progress=None) -> dict:
+    """Each opening twice, a as Black then a as White. Counts from a's side.
+
+    progress: if given, called with one line of text after every game (e.g. print).
+    """
     res = {"games": 0, "wins": 0, "losses": 0, "ties": 0, "wins_as_black": 0, "wins_as_white": 0, "plies": 0}
+    total = 2 * len(openings)
+    start = time.time()
     for opening in openings:
         for a_is_black in (True, False):
             black, white = (a, b) if a_is_black else (b, a)
+            t0 = time.time()
             winner, moves = play_game(black, white, opening)
             res["games"] += 1
             res["plies"] += len(moves) - len(opening)
             if winner == "tie":
                 res["ties"] += 1
+                outcome = "tie"
             elif (winner == "black") == a_is_black:
                 res["wins"] += 1
                 res["wins_as_black" if a_is_black else "wins_as_white"] += 1
+                outcome = "win"
             else:
                 res["losses"] += 1
+                outcome = "loss"
+            if progress is not None:
+                elapsed = time.time() - start
+                left = elapsed / res["games"] * (total - res["games"])
+                progress(f"     game {res['games']:3d}/{total}: {outcome:4s} as {'Black' if a_is_black else 'White'}, "
+                         f"{len(moves) - len(opening):3d} moves, {time.time() - t0:5.0f} s | "
+                         f"so far {res['wins']}-{res['losses']}-{res['ties']}, "
+                         f"{elapsed / 60:.0f} min, about {left / 60:.0f} min left")
     res["score"] = (res["wins"] + 0.5 * res["ties"]) / res["games"]
     return res
 
@@ -321,7 +337,7 @@ def main() -> None:
         for spec in args.opponents:
             opponent = make_player(spec, model)
             t0 = time.time()
-            r = match(me, opponent, openings)
+            r = match(me, opponent, openings, progress=lambda line: print(line, flush=True))
             if hasattr(opponent, "close"):
                 opponent.close()
             report["games"][spec] = r

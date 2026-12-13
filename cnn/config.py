@@ -31,7 +31,7 @@ EVAL_MIN_ELO = 2200      # val/test accuracy is measured on moves by engines at 
 # ---------- model ----------
 FILTERS = 32             # stage 1 starts small for the CPU; 64 if 4x32 isn't good enough
 BLOCKS = 4               # 6 later
-POLICY_CONV_CH = 2
+POLICY_CONV_CH = 2s
 VALUE_CONV_CH = 1
 VALUE_FC = 64
 

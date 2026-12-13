@@ -718,18 +718,126 @@ Milestones (stage 2)
     In evaluate.py the players are now: net, net-raw, netmcts:<n>, random, minimax:<d>, cppmcts:<n>
     (the C++ MCTS was "mcts:<n>" before); --games-only skips parts 1 and 2.
 6b. beats the raw network >= 70% at 400 simulations -- done: 72-0 (36 openings x 2 colors, 480 s).
-    Also vs MinMax depth 4: 72-0 (the raw network alone was 52-20). The depth 6 match was cut off when
-    the session ended (no result yet).
+    Also vs MinMax depth 4: 72-0 (the raw network alone was 52-20).
 6c. beats MinMax depth 6 >= 60%; table: score vs. simulations (100 / 400 / 1600)
+    -- first part done: 400 simulations vs MinMax depth 6: 68-4 (94.4%); wins as Black 36/36, as White
+    32/36; avg 40 moves; 5033 s (84 min, MinMax depth 6 used most of the time). Still to do: the
+    100 / 1600 simulations table.
+    The 4 losses (openings 1, 5, 8, 34, all as White; replayed exactly, both players are deterministic)
+    were all lost to forcing threat sequences: fours that must be answered, then a double threat or an
+    open four (opening 8 is a pure VCF). The search still rated its position > 0 a few moves before; with
+    6,400 simulations openings 1 and 8 still play the same losing move (a network blind spot), openings 5
+    and 34 change their move. Fix later: a small VCF search + self-play (stage 4).
 6d. play.py: playable by a human in the terminal -- done: python -m cnn.play [--color black|white]
     [--sims N] [--opening random|N]. Same input as main.cpp (H7, undo takes back 2 moves) + quit; shows
     the AI's time, visits and win estimate. Tiny opening book for the first 2 moves (center, then a
     diagonal neighbour), because the network never saw an empty or one-stone board. 27 tests (test_play.py).
 6e. (if needed) leaf batching: same moves as v1 at the same simulations, more simulations per second
 
+### stage 3 plan: deploy (play against the AI online)
+
+Decided 2026-12-13: put the AI online first, as a finished product; self-play comes after (stage 4).
+Goal of this stage: a public web page where anyone can play the stage 2 AI (MCTS + run1 network).
+PostgreSQL, accounts and PvP come after this first version is online.
+
+Where the AI runs: on the server, as a separate Python service (option B1)
+                           (public)                 (public)                    (internal only)
+  browser (Nuxt) --HTTPS--> NestJS: rules, games --HTTP--> AI service (FastAPI): mcts_nn.py + run1
+  Why B1 and not the browser (option A: ONNX + MCTS rewritten in TypeScript, running on the player's device):
+  | point                       | A: in the browser                     | B1: Python AI service                 |
+  | development                 | ~20-35 h (rewrite MCTS in TS + checks)| ~10-18 h (wrap the existing code)     |
+  | later search changes        | made twice (Python + TS)              | made once                              |
+  | money, few players          | ~$5-6/month (still needs NestJS + DB) | ~$5-12/month (one 2 GB server)        |
+  | money, many players         | flat                                  | grows with players                     |
+  | speed                       | depends on the player's device        | the same for everyone                  |
+  | trust (ratings, history)    | the client can fake the AI's moves    | the server decides the AI's moves      |
+  The NestJS <-> AI API (moves -> move) is the only connection, so a browser AI could still be added later
+  (e.g. a casual mode) without changing the rest.
+
+Measured cost of one AI move (laptop, 400 simulations, 36 real positions; forced moves cost ~0)
+| threads | time per move | CPU per move |
+| 1       | 0.35 s        | 0.34 s       |
+| 2       | 0.28 s        | 0.56 s       |
+| 4       | 0.26 s        | 1.04 s       |
+-> on the server: 1 thread per search (4 threads is only 25% faster for 3x the CPU).
+-> memory: ~210 MB per AI process (mostly PyTorch). PyTorch install: ~514 MB.
+-> estimate for a shared cloud vCPU (~1.5x slower): ~0.5 s CPU per move, ~20 AI moves per game ->
+   ~10 s CPU per game -> one vCPU ~ 360 games/hour, ~10 players at the same time without waiting.
+-> MCTS is mostly Python code, so it holds the GIL: more searches at once need more PROCESSES
+   (uvicorn --workers N, N = vCPUs), not more threads. Each worker loads its own model (~210 MB).
+
+AI service API (internal; only NestJS calls it)
+  POST /move   {"moves": [[row, col], ...], "simulations": 400}
+           ->  {"move": [row, col], "forced": false, "q": 0.12, "visits": 310, "simulations": 400,
+                "seconds": 0.41, "model": "run1"}
+               moves: every move from the start, Black first; (row, col) 0-based, like board.py
+               errors: 400 illegal move list / game already over / board full; 422 wrong JSON shape
+               simulations: optional, capped at MAX_SIMULATIONS; empty or one-stone board -> opening book
+  GET  /health ->  {"ok": true, "model": "run1", "workers": N}
+  The service never stores games: NestJS sends the whole move list each time (stateless, easy to restart).
+
+Decisions (with reasons)
+- Rules stay in NestJS (legal move? winner?). The AI service only answers "which move"; it also checks
+  the move list, so a bad request can't crash it.
+- Model file: a weights-only copy of best.pt (best.pt also holds the optimizer state: 2.3 MB vs ~0.8 MB)
+  saved as models/run1.pt and committed to git, so the Docker build needs nothing from data/. Its config
+  (FILTERS, BLOCKS) is inside the file, like load_model already expects.
+- Default 400 simulations for the web (~0.5 s per move on the server); keep config.SIMULATIONS for
+  evaluate.py and play.py separate from the web setting (SERVE_SIMULATIONS).
+- Errors are real HTTP errors with a short message. Never send stack traces to the browser (the current
+  NestJS controller returns error.stack with status 200).
+- The AI service is not reachable from the internet (only inside Docker's network).
+- Rate limit in NestJS (e.g. 30 moves per minute per IP, @nestjs/throttler), so nobody can use up the CPU.
+  If all AI workers are busy, requests wait (queue); if the wait is too long (> 10 s), answer 503 "busy".
+
+To decide before coding (discuss)
+- Repo layout: (a) one monorepo: move gomoku-online's backend/ and frontend/ into this repo (git subtree
+  keeps their history) -> one docker-compose, one CI, one README; this repo's .gitignore already has Node
+  entries. (b) keep two repos; docker-compose in gomoku-online builds the AI image from ../gomoku.
+  Leaning (a), as in the old plan ("monorepo-style layout").
+- Keep the TypeScript MinMax in NestJS as an "easy" level, or delete it (one engine in one place)?
+  Another way to get an easy level: few simulations + sampling from the policy with a temperature.
+- Coordinates: the NestJS code uses x, y; this repo uses (row, col). Pick one meaning and write it in the
+  API docs (check what board[x][y] means in game.service.ts).
+- Host: compare prices on the day (they changed several times in 2026), then measure the real speed of
+  one AI move on that server before paying for a bigger one. 2 GB RAM is enough for everything.
+
+Files (stage 3; paths assume the monorepo)
+- cnn/export_model.py: best.pt -> models/run1.pt (weights + config only)
+- ai_service/app.py: FastAPI app (POST /move, GET /health), loads the model once per worker
+- ai_service/requirements.txt: CPU-only torch, numpy, fastapi, uvicorn
+- ai_service/Dockerfile
+- ai_service/tests/test_app.py (FastAPI TestClient)
+- backend/src/ai/ai.client.ts: calls the AI service (timeout, errors -> 503)
+- backend/src/game/*: games in memory (as now), create with a color, move -> human move + AI answer
+- frontend/app/*: choose color, board, last move marked, "AI is thinking...", result, new game
+- docker-compose.yml: caddy (HTTPS, the only public ports 80/443), frontend, backend, ai
+- .github/workflows/ci.yml: pytest + NestJS tests on every push
+
+Tests to write
+- AI service: returns a legal move; same move as NetMCTSPlayer for the same position and simulations
+  (both are deterministic); empty board -> center; win in 1 / only block are played; illegal list,
+  finished game, full board -> 400; simulations above the cap are capped; /health works
+- NestJS: with a fake AI client: AI moves first when the human is White; illegal human move -> 400;
+  game over after a five; AI service down / timeout -> 503 and the game is unchanged
+- load test (small script): N games at the same time against the running stack; report the average and
+  slowest response time
+
+Milestones (stage 3)
+7a. export_model.py + ai_service with tests pass; the service plays the same moves as play.py
+7b. AI service in Docker: docker run, POST /move works; report image size and time per move
+7c. NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
+7d. frontend playable against the AI locally (both colors)
+7e. docker compose up runs the whole app locally; load test: 10 games at once
+7f. online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
+    themselves; README with the link and how to run it
+7g. CI: tests run on every push
+After 7f: PostgreSQL (save games), accounts, online PvP (old plan in gomoku-online/docs/PROJECT_PLAN.md)
+
 ### later stages
 
-Self-play loop
+Stage 4: self-play loop (after the first online version; a new model goes online by replacing
+models/run1.pt -> models/runN.pt and restarting the AI service)
 - MCTS + CNN plays itself, 200-400 simulations per move
 - 70-80% of games start from Gomocup openings, 20-30% from an empty board
 - Dirichlet noise at the root, temperature 1 for the first ~10 moves
@@ -746,8 +854,11 @@ Files (later): cnn/self_play.py
 
 Milestones (later)
 6. MCTS + CNN beats MinMax (see stage 2: 6a-6e)
-7. self-play: round N network beats round 1
-8. (optional) ONNX + C++ MCTS gives the same moves, faster
+7. online: anyone can play the AI on the web (see stage 3: 7a-7g)
+8. self-play: round N network beats round 1; the lost games vs MinMax depth 6 showed the next weak
+   spot: long forcing lines (VCF: continuous fours) that even 6,400 simulations miss -> also add a
+   small VCF search before MCTS
+9. (optional) ONNX + C++ MCTS gives the same moves, faster
 
 thoughts:
 for ai training, in order to train ai to spot weeknesses, when creating chess data we can make one of the ai play moves that's not the best choice, or even write a function that detects the lose move(if we don't play there, then we would loose instantly(opponent will play there and win))...
