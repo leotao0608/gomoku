@@ -594,7 +594,12 @@ Milestones (stage 1)
    stone counts consistent, last move = opponent stone. Build 10 s; DataLoader ~10 ms per batch of 256.
    Not done yet: aggregating repeated positions (adjustment 2) -- add after the first baseline run,
    so its gain can be measured.
-4. loss drops on a 10k-position subset (CPU)
+4. loss drops on a 10k-position subset (CPU): done. cnn/model.py (191,562 params at 4x32) + cnn/train.py.
+   10k rows, 10 epochs: val policy loss 4.39 -> 3.61, val top1 0.05 -> 0.10, top3 0.12 -> 0.24
+   (random over ~210 legal points would be loss 5.35, top1 0.005). Value barely moves on 10k rows (expected).
+   Timing on the full train set: ~210 ms per batch of 256 -> ~13 min per epoch, ~4.3 h for 20 epochs
+   (early stopping may end sooner). DataLoader workers don't help (2 workers: ~240 ms).
+   Label smoothing is spread over LEGAL points only; occupied logits are -1e9 (not -inf, avoids NaN).
 5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
 
 Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
