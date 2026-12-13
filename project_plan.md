@@ -920,16 +920,20 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
 - Rate limit in NestJS (e.g. 30 moves per minute per IP, @nestjs/throttler), so nobody can use up the CPU.
   If all AI workers are busy, requests wait (queue); if the wait is too long (> 10 s), answer 503 "busy".
 
-#### To decide before coding (discuss)
+#### Decided before 7c (2026-12-13)
 
-- Repo layout: (a) one monorepo: move gomoku-online's backend/ and frontend/ into this repo (git subtree
-  keeps their history) -> one docker-compose, one CI, one README; this repo's .gitignore already has Node
-  entries. (b) keep two repos; docker-compose in gomoku-online builds the AI image from ../gomoku.
-  Leaning (a), as in the old plan ("monorepo-style layout").
-- Keep the TypeScript MinMax in NestJS as an "easy" level, or delete it (one engine in one place)?
-  Another way to get an easy level: few simulations + sampling from the policy with a temperature.
-- Coordinates: the NestJS code uses x, y; this repo uses (row, col). Pick one meaning and write it in the
-  API docs (check what board[x][y] means in game.service.ts).
+- Repo layout: ONE monorepo = this repo. gomoku-online's backend/ and frontend/ move here as top-level
+  backend/ and frontend/ with `git subtree` (keeps their commit history); its docs/PROJECT_PLAN.md is
+  copied to docs/web_plan_2026-10.md. One docker-compose, one CI, one README. The old gomoku-online
+  repo stays on GitHub unchanged (archive it later). Its unused backend/gomoku_MinMax.cpp + .exe are
+  deleted after the move (the C++ engines live in search_algorithms/).
+- The TypeScript MinMax stays in NestJS as the weak opponent ("easy"); the network + MCTS is the
+  strong one. The frontend lets the player choose.
+- Coordinates: the old API's x, y already meant row, col (the frontend draws board[row][col]); the API
+  is renamed to row, col, 0-based, like the AI service.
+
+#### Still to decide (7f)
+
 - Host: compare prices on the day (they changed several times in 2026), then measure the real speed of
   one AI move on that server before paying for a bigger one. 2 GB RAM is enough for everything.
 
@@ -982,7 +986,8 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   not Docker's Linux VM; a direct foreground benchmark was also 0.49 s.
   Docker Desktop is installed per-user: docker.exe is in
   %LOCALAPPDATA%\Programs\DockerDesktop\resources\bin (on PATH in new terminals).
-- **7c.** NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
+- **7c.** NestJS calls the AI service (strong opponent); the TS MinMax stays as the weak one; API errors
+  fixed (real status codes, no stack traces); create with a color; row/col instead of x/y
 - **7d.** frontend playable against the AI locally (both colors)
 - **7e.** docker compose up runs the whole app locally; load test: 10 games at once
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
