@@ -608,8 +608,19 @@ Milestones (stage 1)
    Val value loss jumped at epochs 3-4 (0.66 -> 0.75) while the LR was high, then recovered.
    Epochs slowed to ~300 ms/batch while the laptop was idle on the "Balanced" power mode (Windows moves
    background work to E-cores); ~13.4 min/epoch otherwise.
-   Still to do: evaluate.py (tactics suite, games vs. random / MinMax depth 2, held-out opening),
-   Elo weight vs. hard filter.
+   evaluate.py on run1 best.pt (cnn/evaluate.py; C++ players via search_algorithms/engine_cli.cpp):
+   - tactics, raw network top-1 on val + test: win now 96.2% (2,343 positions; target 99% NOT met),
+     block the only five point 99.4% (16,651 positions). 58% of the missed wins are positions where BOTH
+     sides have a five point and the network blocks instead of winning (blocking is 7x more common in the
+     data). Harmless when playing: the player and MCTS check "win now / block" in code first.
+   - memorization: 25% of val positions also occur in train, but top-1 there is 51.2% vs. 51.1% on unseen
+     positions -> no measurable memorization; a held-out-opening retrain isn't needed for now.
+     Top-1 is lowest right after the opening (46.7%: engines' opening choices vary most there).
+   - games (top move + win/block check, NO search), 36 Gomocup openings x 2 colors:
+     vs random 72-0, vs MinMax depth 2 56-16 (77.8%), vs MinMax depth 4 52-20 (72.2%).
+   Stage 1 targets met except raw "win now" tactics (96.2% < 99%).
+   Still optional: Elo weight vs. hard filter (another ~4.5 h run); oversample win positions if the raw
+   network's tactics ever matter.
 
 Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
 split leakage (by position instead of game), opening moves used as labels, Elo joined to the wrong
