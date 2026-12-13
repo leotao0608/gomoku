@@ -4,7 +4,8 @@ Design idea: `Player` is an abstract base class. Every kind of player (human, Mi
 inherits from it and implements `choose_move` its own way (polymorphism).
 `Game` only knows `Player`, never which kind, so new AIs can be added without changing `Game`.
 
-Include dependencies (arrow = "#includes"):
+Include dependencies (arrow = `#includes`):
+
 ```
 board.h  <-  player.h  <-  MinMax.h, MCTS.h
 board.h, player.h  <-  game.h
@@ -12,14 +13,17 @@ game.h, player.h, MinMax.h, MCTS.h  <-  main.cpp, self_play.cpp
 ```
 
 public vs. private rule of thumb:
+
 - public = what other classes are allowed to use (the class's "promise")
 - private = the class's own data and helper methods; nobody else can touch them,
   so the class can make sure its data is always correct (e.g. grid and history always match)
 - all class variables are private; other classes read them through const getter methods
 - structs (Move, Node, GameResult) are plain data, everything public
 
-**rules.md**
+### rules.md
+
 The full rules are in rules.md. Summary:
+
 - board size: 15x15, black moves first, five or more in a row wins (freestyle, no forbidden moves)
 - tie when the board is full
 - coordinates 0-14, (0,0) top-left; user inputs letter (column) + number (row), e.g. H7,
@@ -28,16 +32,18 @@ The full rules are in rules.md. Summary:
 - no time limit; AI thinking time is recorded
 - human can undo
 
-**board.h / board.cpp**
-#includes:
-none
+### board.h / board.cpp
 
-struct Move { int row; int col; }
+`#includes`: none
 
-enum class Stone { Empty, Black, White }
+`struct Move { int row; int col; }`
+
+`enum class Stone { Empty, Black, White }`
 
 the Board class (knows only the rules, nothing about players or AI):
-public:
+
+**public:**
+
 - `static constexpr int SIZE = 15` -- public: other classes need the board size, and it can't be changed
 - `static constexpr Move UNDO = {-1, -1}` -- special move meaning "undo"; other files write Board::UNDO
 - `Board()`: constructor, fill the grid with Empty, current = Black
@@ -53,7 +59,8 @@ public:
 - `Stone current_player() const`
 - `const std::vector<Move>& moves() const`: the history, for records
 
-private:
+**private:**
+
 - `std::array<std::array<Stone, SIZE>, SIZE> grid` -- the board grid, grid[row][col]
 - `Stone current` -- whose turn it is (Black or White)
 - `std::vector<Move> history` -- move history (needed for undo and for game records);
@@ -61,31 +68,43 @@ private:
 - `int count_direction(Move start, int dr, int dc) const`: helper for check_win,
   counts same-color stones in one direction
 
-**player.h / player.cpp**
-#includes:
+### player.h / player.cpp
+
+`#includes`:
+
 - board.h
 
 the Player class (abstract, only in player.h, no variables):
-public:
+
+**public:**
+
 - `virtual Move choose_move(const Board& board) = 0`
 - `virtual ~Player() = default`
 
 the HumanPlayer class : public Player (no variables)
-public:
+
+**public:**
+
 - `Move choose_move(const Board& board) override`: read a move from the keyboard (e.g. H7), convert it to
   Move {row, col} (H7 -> {7, 7}), keep asking until it is valid;
   if the input is "undo", return UNDO instead
-private:
+
+**private:**
+
 - `void print_instructions() const`: input instructions, including how to undo
 - `bool parse(const std::string& input, Move& out) const`: turn "H7" into {7, 7};
   false if the text isn't a move
 
-**MinMax.h / MinMax.cpp**
-#includes:
+### MinMax.h / MinMax.cpp
+
+`#includes`:
+
 - player.h
 
 the MinmaxPlayer class : public Player
-public:
+
+**public:**
+
 - `explicit MinmaxPlayer(int depth, int radius = 2)`: constructor
 - `Move choose_move(const Board& board) override`: copy the board once (`Board b = board;`),
   set my_color, run the search on the copy with play/undo, return the best move
@@ -93,7 +112,9 @@ public:
 - `static constexpr int SURE_WIN = 1'000'000` -- evaluate's "certainly won" score
 - `int evaluate(const Board& board, Stone me) const`: score a position from me's point of view
   (public so tests and main can call it; it changes nothing)
-private:
+
+**private:**
+
 - `int depth` -- search depth in moves (1 move by one player = 1)
 - `int radius` -- candidates are empty points within this distance of a stone (a square)
 - `Stone my_color` -- the colour being searched for, set at the start of choose_move;
@@ -110,15 +131,17 @@ private:
   empty board -> center (7, 7)
 
 free function in MinMax.h (outside the class):
+
 - `ShapeCounts count_shapes(const Board& board, Stone color)`: shapes of one colour on the whole
   board by matching the patterns on every line. Slow but simple: used by evaluate, and by the tests
   as the reference the Evaluator's lookup table is checked against.
 
 helpers inside MinMax.cpp (unnamed namespace, not in the header):
+
 - evaluate (pattern matching, approach B):
     - every row / column / diagonal -> string per colour: '1' own, '0' empty, '2' opponent or edge
     - PATTERNS table: five, open four, four, open three, three, open two, two (strongest first)
-    - each stone counts once per line, in its strongest shape (else __XXX__ = 2 open threes)
+    - each stone counts once per line, in its strongest shape (else `__XXX__` = 2 open threes)
     - turn rules: mover has a four -> mover wins; waiter has an open four -> waiter wins;
       mover has an open three and waiter has no four -> mover wins; all return +-SURE_WIN
     - otherwise: sum of my SHAPE_SCORE - sum of the opponent's
@@ -130,8 +153,9 @@ helpers inside MinMax.cpp (unnamed namespace, not in the header):
 - speed (-O2, 5 test positions, after the lookup table): depth 3 ~5 ms, depth 4 ~45-70 ms,
   depth 5 ~60-550 ms per move. Build with -O2 (without it the search is several times slower, and startup takes 1.3 s instead of 0.26 s).
 
-DONE: incremental evaluation (the Evaluator class in MinMax.h). Measured first: evaluate was ~80% of search time.
+**DONE: incremental evaluation** (the Evaluator class in MinMax.h). Measured first: evaluate was ~80% of search time.
 What was built, and how it differs from the original idea below:
+
 - stores ShapeCounts per line per colour (not a score): the turn rules need counts ("has an open three?")
 - Evaluator::play(board, m) rescans the 4 lines through m and SAVES their old counts;
   Evaluator::undo() puts the saved counts back -- no rescan at all on undo
@@ -142,8 +166,9 @@ What was built, and how it differs from the original idea below:
 - result (-O2, same moves as before in every tested position): depth 3 ~7.7x faster, depth 4 ~3.2x
 - what's left: at depth 4+ most time is now candidate_moves + order_moves (they run at every inner node)
 
-DONE: NearCounts (MinMax.h) -- near[r][c] = stones within radius of (r, c), +1 / -1 on the
+**DONE: NearCounts** (MinMax.h) -- near[r][c] = stones within radius of (r, c), +1 / -1 on the
 5x5 square around a move in play / undo. candidate_moves = empty points with near > 0.
+
 - candidate_moves 6 us -> 0.75 us, update ~0.03 us; same candidates, same order, same moves
 - but the whole search only changed ~0.9-1.1x: candidate_moves was a small part
 - measured per node now (-O2, ~95 candidates): order_moves ~6.3 us per inner node,
@@ -152,7 +177,8 @@ DONE: NearCounts (MinMax.h) -- near[r][c] = stones within radius of (r, c), +1 /
     - order_moves: cheaper priorities, or don't sort everything when the first move cuts off
     - fewer nodes: killer moves, iterative deepening, transposition table
 
-DONE: lookup table for line shapes + cheaper move_priority.
+**DONE: lookup table for line shapes + cheaper move_priority.**
+
 - first measured: at depth 4 a node tries only ~2 moves before alpha-beta prunes (49,593 inner nodes,
   100,259 moves tried); count_line took ~1,350 ns per line (new string + vector<bool>, 37 patterns
   tried at every start, ~450 string compares)
@@ -173,11 +199,12 @@ DONE: lookup table for line shapes + cheaper move_priority.
   tries ~2 moves), skip priorities for moves with no neighbour, killer moves / iterative deepening /
   transposition table (fewer nodes). Depth 6-7 may now be affordable: try it.
 
-Original idea (kept for reference):
+**Original idea (kept for reference):**
 incremental evaluation -- store a score per line, update only the lines a move touches
+
 - why per line, not run-length counts per point: a 棋型 depends on the whole window of ~9 points
-  along a line (own stones, empty points, opponent stones). Counts can't tell 活三 _XXX_ from
-  眠三 OXXX_, and can't see gaps like 跳三 _X_XX_.
+  along a line (own stones, empty points, opponent stones). Counts can't tell 活三 `_XXX_` from
+  眠三 `OXXX_`, and can't see gaps like 跳三 `_X_XX_`.
 - the lines: 15 rows + 15 columns + 29 diagonals (↘) + 29 anti-diagonals (↙) = 88 lines
   - point (r, c) is on: row r, column c, diagonal id r - c + 14, anti-diagonal id r + c (ids 0-28)
   - diagonals shorter than 5 points can never hold five in a row, so they can be skipped
@@ -186,6 +213,7 @@ incremental evaluation -- store a score per line, update only the lines a move t
     1. subtract the line's old score from the totals
     2. rescan that line for 棋型 (after placing / removing the stone)
     3. add the new score to the totals
+
   undo does exactly the same rescan, so nothing extra has to be saved per move
 - evaluate(me) then just returns from the totals, e.g. my_total - opponent_total
   (maybe weight the opponent's threats differently -- tune later)
@@ -197,8 +225,10 @@ incremental evaluation -- store a score per line, update only the lines a move t
 - even further (much later): per-point pattern codes + precomputed lookup tables (as in Rapfi)
 - not for check_win: it only looks around the last move (<= 32 reads), already cheap
 
-**MCTS.h / MCTS.cpp**
-#includes:
+### MCTS.h / MCTS.cpp
+
+`#includes`:
+
 - player.h
 
 Real MCTS, not flat Monte Carlo: it builds a TREE, one new node per simulation, and spends
@@ -207,6 +237,7 @@ Flat Monte Carlo (the old version) gave every root move the same number of rando
 and never looked at the opponent's best replies.
 
 the Node struct (only used inside MCTS, so it can live in MCTS.cpp or MCTS.h; all public):
+
 - `Move move` -- the move that led here
 - `Node* parent` -- does NOT own the parent
 - `std::vector<std::unique_ptr<Node>> children` -- owns the children, deleted automatically
@@ -217,10 +248,15 @@ the Node struct (only used inside MCTS, so it can live in MCTS.cpp or MCTS.h; al
 - `bool terminal = false` -- the game is over at this node (a five or a full board)
 
 one simulation = 4 steps, on a COPY of the board (`Board b = board;`):
+
 1. selection: from the root, while the node has no untried moves and has children,
    go to the child with the highest UCT score, playing its move on b:
-       UCT = wins / visits + c * sqrt(ln(parent.visits) / visits)
-             (exploitation: win rate)  (exploration: big when rarely visited)
+
+   ```
+   UCT = wins / visits + c * sqrt(ln(parent.visits) / visits)
+         (exploitation: win rate)  (exploration: big when rarely visited)
+   ```
+
 2. expansion: if the node still has untried moves, take one, play it on b, add it as a new child.
    If that move wins or fills the board, mark the child terminal.
 3. rollout: from the new node, play moves on b until the game ends (see "smarter rollouts").
@@ -234,6 +270,7 @@ after all simulations: return the root child with the MOST VISITS (not the best 
 3/3 wins is 100% but unreliable; the most visited move is the one the search trusted most).
 
 candidate moves (shared with MinMax):
+
 - untried_moves and rollouts only use empty points within radius 2 of a stone
   (empty board -> center (7, 7)), same rule as MinMax's candidate_moves
 - DONE: NearCounts moved out of MinMax into near_counts.h (header-only, so no extra .cpp to compile),
@@ -243,6 +280,7 @@ the problem found in testing: plain UCT missed an immediate win at 200 and 1000 
 In a won position every move wins most rollouts (~90%), so the real win (100%) is only a little
 better, exploration spreads the visits almost evenly, and the most visited move was a different one.
 Only 5000 simulations found it.
+
 - first fix (replaced): "decisive moves" -- a node could only try its winning move, or only the
   blocks of the opponent's five. Worked, but it was a hand-written gomoku rule that cut moves.
 - current fix: MCTS-Solver. Results that are certain are PROVEN, not estimated:
@@ -260,6 +298,7 @@ Only 5000 simulations found it.
   with 5000 simulations (10/10 seeds; 2000 sims: 5/10)
 
 smarter rollouts (purely random moves are meaningless on 15x15):
+
 - each rollout move, in order:
     1. if the player to move can make five -> play it (win)
     2. else if the opponent could make five -> play there (block)
@@ -269,10 +308,14 @@ smarter rollouts (purely random moves are meaningless on 15x15):
 - this is the "detect the losing move" idea from thoughts
 
 the MCTSPlayer class : public Player
-public:
+
+**public:**
+
 - `MCTSPlayer(int simulations, unsigned seed)`: constructor; the seed makes games reproducible
 - `Move choose_move(const Board& board) override`: run simulations, return the most visited move
-private:
+
+**private:**
+
 - `int simulations` -- number of simulations per move
 - `double c = 1.41` -- UCT exploration constant (sqrt(2) in theory, tune later)
 - `std::mt19937 rng` -- random number generator for rollouts
@@ -291,6 +334,7 @@ private:
     - `Move rollout_move(const Board& b)`: win, else block, else random
 
 choose_move outline:
+
 ```
 root = new Node for this position
 repeat `simulations` times:
@@ -305,7 +349,8 @@ return the move of root's most-visited child
 tests (in tests.cpp, like MinMax): first move center, take an immediate win, block a four,
 win instead of blocking, same seed -> same move, always a legal move.
 
-DONE: first version (MCTS.cpp). Results (-O2, 1000 simulations):
+**DONE: first version** (MCTS.cpp). Results (-O2, 1000 simulations):
+
 - ~0.4-0.6 s per move
 - 1000 simulations beat 50 simulations 10-0 (colours swapped): more simulations = stronger, so the
   search works
@@ -314,10 +359,11 @@ DONE: first version (MCTS.cpp). Results (-O2, 1000 simulations):
   and with ~60 candidates per node 1000 simulations don't reach that deep; rollouts never build threats.
 
 With MCTS-Solver, more simulations vs MinMax (16 games, colours swapped, -O2):
+
 - MCTS 2000 / 5000 / 10000 vs MinMax depth 2: 0-4, 0-4, 0-4. vs MinMax depth 4 (5000, 10000): 0-2, 0-2
 - more simulations make the games longer (10000 sims: 15-30 moves, 2000 sims: 10-19) but don't win any
 - MCTS 1.7 / 4-5 / 7-9 s per move; MinMax depth 2 under 1 ms, depth 4 ~35-60 ms
-- replayed loss (5000 sims, MCTS White, lost in 9 moves): MinMax had O _ _ X X X _ O-style space
+- replayed loss (5000 sims, MCTS White, lost in 9 moves): MinMax had `O _ _ X X X _ O`-style space
   (E7 empty, F7 G7 H7 X, I7 empty, J7 O). MCTS played elsewhere (K8); X E7 made an OPEN four, which
   can't be blocked. To prove that, the search must find X's E7 among ~60 replies, then expand all ~60
   of its own answers to see each one loses -- for each of ~60 root moves: far more than 10000 simulations.
@@ -331,18 +377,22 @@ With MCTS-Solver, more simulations vs MinMax (16 games, colours swapped, -O2):
     - this is also where a CNN would help later (AlphaZero style: the network replaces random rollouts
       and says which moves to try first)
 
-FUTURE optimization: 
-- tree reuse -- after the real move (and the opponent's reply) is played,
-keep the matching child's subtree as the new root instead of starting from an empty tree,
-so the simulations already spent there aren't thrown away.
-- “Max-robust child”: if the most-visited child isn’t also the best by win rate, keep searching until they agree.
+**FUTURE optimization:**
 
-**game.h / game.cpp**
-#includes:
+- tree reuse -- after the real move (and the opponent's reply) is played,
+  keep the matching child's subtree as the new root instead of starting from an empty tree,
+  so the simulations already spent there aren't thrown away.
+- "Max-robust child": if the most-visited child isn't also the best by win rate, keep searching until they agree.
+
+### game.h / game.cpp
+
+`#includes`:
+
 - board.h
 - player.h
 
 the GameResult struct (all public):
+
 - `std::vector<Move> moves`
 - `std::vector<double> think_ms` -- thinking time of each move in milliseconds, same order as moves
 - `Stone winner` -- Stone::Empty means a tie
@@ -356,57 +406,72 @@ remove the matching moves and think_ms entries, and ask the same player again. O
 If fewer than two moves have been played, undo does nothing.
 
 the Game class:
-public:
+
+**public:**
+
 - `Game(Player* black, Player* white, bool verbose)`: constructor
 - `GameResult play()`: the game loop
-    1. ask the current player for a move
+    1. ask the current player for a move;
        if it is UNDO -> undo (see above), go back to 1
     2. play it on the board
     3. check win -> stop
     4. check full board -> tie, stop
     5. switch player
 - return the result: move list + winner (self_play needs it)
-private:
+
+**private:**
+
 - `Board board`
 - `Player* black`, `Player* white` -- any subclass; does not own them (main creates the players)
 - `bool verbose` -- print the board each move? off for self_play
 
-**main.cpp**
-#includes:
+### main.cpp
+
+`#includes`:
+
 - game.h
 - player.h
 - MinMax.h
 - MCTS.h
 
 main:
-read input:
-- AI vs. AI
-- AI vs. Human
-- maybe difficulties (for later)
-create the two player objects (pick the subclasses)
-print instructions
-create a Game and run it
 
-**self_play.cpp**
-#includes:
+- read input:
+    - AI vs. AI
+    - AI vs. Human
+    - maybe difficulties (for later)
+- create the two player objects (pick the subclasses)
+- print instructions
+- create a Game and run it
+
+### self_play.cpp
+
+`#includes`:
+
 - game.h
 - MinMax.h
 - MCTS.h
 
 main:
+
 - run many AI vs. AI games with Game
 - save each game's moves and winner to data/
 - record format: TBD (decide before writing this and test_record)
- add seed(distinct)
-**test_record.cpp**
+- add seed(distinct)
+
+### test_record.cpp
+
 main:
+
 - read the records in data/
 - check each game is valid: moves on the board, no point played twice,
   game ends at the first five in a row, recorded winner is correct
 - print stats: win rate for Black vs. White, average game length, duplicate games
+
 (I also want this to test the quality of the data I have. Like returning stats of certain types of game records, which will be helpful in future training.)
 
-**tests.cpp**
+### tests.cpp
+
 - check_win: horizontal, vertical, both diagonals, lines touching the edge
 - evaluate: shape order, each shape counted once, all directions, edges, turn rules, symmetry
 - MinMax (depths 1-3): first move center, take an immediate win, block a four,
@@ -418,96 +483,111 @@ Note: main.cpp, self_play.cpp, test_record.cpp and tests.cpp each have their own
 so each is compiled as a separate program.
 
 ## Training of CNN
+
 ### ideas:
 
-Data variety (epsilon-greedy / weak moves) -- self-play stage only, not for Gomocup data
+**Data variety (epsilon-greedy / weak moves)** -- self-play stage only, not for Gomocup data
+
 - sometimes play a random or non-best move so the data covers positions strong engines never reach
 - the move PLAYED can be random, but the training LABEL is always the search's best move
 - value labels: a random blunder makes earlier positions look lost; either use only positions
   after the last random move, or use the search's evaluation score as the value target
 
-Tactical puzzles (win in 1 / win in 2) -- stage 1: measure on a tactics suite first, generate only if needed
+**Tactical puzzles (win in 1 / win in 2)** -- stage 1: measure on a tactics suite first, generate only if needed
+
 - take positions from real games and use the search to find ones with a forced win (VCF/VCT),
   instead of random boards that don't look like real games
 - keep them around 10-20% of the data (or balance with sample weights), otherwise the network
   starts seeing forced wins that aren't there
 
-Labels -- stage 1: Gomocup gives one move per position; use label smoothing + aggregated repeated positions
+**Labels** -- stage 1: Gomocup gives one move per position; use label smoothing + aggregated repeated positions
+
 - soft policy targets: a probability for every move (MCTS visit counts, or minimax scores
   turned into probabilities) instead of only the one best move
 - two heads trained together: policy (225 probabilities: where to play) and
   value (-1 to 1: who is winning)
 
-Input representation
+**Input representation**
+
 - planes from the side to move's point of view: plane 1 = my stones, plane 2 = opponent's stones
 - optional planes: last move, a constant plane for "am I Black?"
 
-Data augmentation
+**Data augmentation**
+
 - 8 symmetries (4 rotations x mirror): every position becomes 8; transform the label the same way
   (test this, it's an easy place for bugs)
 
-Architecture
+**Architecture**
+
 - small fully convolutional ResNet to start: 6-10 blocks x 64 filters
 - policy head made of convolutions, not a big dense layer
 - mask illegal moves (occupied points) before choosing a move
 
-Avoid overfitting
+**Avoid overfitting**
+
 - positions from the same game are almost the same, so the value head memorizes games
 - use only a few positions per game and shuffle across games
 
-Measuring strength (not just loss)
+**Measuring strength (not just loss)**
+
 - arena win rate vs. MinMax and MCTS, colors swapped
 - tactical test suite: how often the network's top move is the known correct move
 
-Getting stronger than the engines
+**Getting stronger than the engines**
+
 - training only on MinMax/MCTS games makes the network about as good as those engines
 - self-play loop: MCTS + CNN plays itself -> retrain on those games -> repeat
 - optional head start: train first on Gomocup game records from strong engines
 
-Suggested order
+**Suggested order**
+
 1. stage 1 (supervised): Gomocup games -> positions -> planes, symmetries, Elo weights; train policy + value
 2. evaluate: val metrics, auto-extracted tactics suite, arena vs. MinMax
 3. MCTS + CNN
 4. self-play loop
 
-Decided: first training data = Gomocup 2024-2026 freestyle 15x15 records (data/gomocup*.zip).
+Decided: first training data = Gomocup 2024-2026 freestyle 15x15 records (`data/gomocup*.zip`).
 
 ### training plan, stage 1: supervised training on Gomocup (before self-play)
 
 Goal: a network that predicts strong engines' moves (policy) and who wins (value), good enough
 to guide MCTS later. This stage uses only the Gomocup files.
 
-What the zips contain (per year; Freestyle15_1 = top league, Freestyle15_2 = second league)
-- <league>/*.psq: one game each. Line 1 header "Piskvorky 15x15, ..."; then one move per line
+What the zips contain (per year; Freestyle15_1 = top league, Freestyle15_2 = second league):
+
+- `<league>/*.psq`: one game each. Line 1 header "Piskvorky 15x15, ..."; then one move per line
   "x,y,time_ms" (1-based, x = column, y = row); then the two engine names (Black first, White second);
   then "-1" and info lines
-- <league>/ratings.txt: Elo of every engine in that league that year
+- `<league>/ratings.txt`: Elo of every engine in that league that year
   (2024: _1 2187..1301, _2 2074..908; 2025: _1 2236..1191, _2 2247..618; 2026: _1 2121..942, _2 2900..560)
-- the openings file: 2024/2025 openings/openings_freestyle15.txt, 2026 openings_freestyle15_piskvork.txt
+- the openings file: 2024/2025 `openings/openings_freestyle15.txt`, 2026 `openings_freestyle15_piskvork.txt`
   at the zip's top level. The 12 fixed openings of the year, one per line, coordinates relative to
   the center ((0,0) = 1-based (8,8)), 4-25 moves each
 - result.pgn, _result.txt, log.txt: not needed (the winner comes from replaying the moves)
 - totals: 25,512 games = 24,514 decisive (Black 51.8%) + 470 full-board ties + 494 no five + 34 illegal
 
-Step 1: psq_to_jsonl.py reads the zips directly -> data/records/gomocup.jsonl, one game per line:
-| field                | from                                            | note                                   |
------------------------|-------------------------------------------------|----------------------------------------|
-| game_id              | year/league/file name                           | unique key                             |
-| year, league         | zip name, folder                                |                                        |
-| black, white         | the two names after the moves                   | strip the "N#" prefix if present       |
-| black_elo, white_elo | ratings.txt of the same year + league           | weight of each mover's moves           |
-| opening_len          | longest opening whose moves == game's first moves | those moves are never labels         |
-| moves                | [row, col] 0-based = [y-1, x-1]                 |                                        |
-| think_ms             | third number of each move line                  | kept for analysis, not a training input|
-| winner               | replay all moves, check five                    | "black"/"white"/"tie"(full)/null (no five: timeout or crash) |
-| n_moves              | len(moves)                                      |                                        |
+**Step 1:** psq_to_jsonl.py reads the zips directly -> `data/records/gomocup.jsonl`, one game per line:
+
+| field                | from                                              | note                                   |
+|----------------------|---------------------------------------------------|----------------------------------------|
+| game_id              | year/league/file name                             | unique key                             |
+| year, league         | zip name, folder                                  |                                        |
+| black, white         | the two names after the moves                     | strip the "N#" prefix if present       |
+| black_elo, white_elo | ratings.txt of the same year + league             | weight of each mover's moves           |
+| opening_len          | longest opening whose moves == game's first moves | those moves are never labels           |
+| moves                | [row, col] 0-based = [y-1, x-1]                   |                                        |
+| think_ms             | third number of each move line                    | kept for analysis, not a training input|
+| winner               | replay all moves, check five                      | "black"/"white"/"tie"(full)/null (no five: timeout or crash) |
+| n_moves              | len(moves)                                        |                                        |
+
 Drop: header not 15x15, illegal games (34), duplicate move sequences (1,125).
 Print stats and compare with the totals above.
 
-Step 2: split by GAME (never by position: leakage): 90% train / 5% val / 5% test, fixed seed.
+**Step 2:** split by GAME (never by position: leakage): 90% train / 5% val / 5% test, fixed seed.
 Optional check: keep one whole opening out of train to see how the net does on an unseen opening.
 
-Step 3: dataset.py builds one row PER POSITION, for every move i >= opening_len:
+**Step 3:** dataset.py builds one row PER POSITION, for every move i >= opening_len:
+
 - board before move i: 225 values (0 empty, 1 mine, 2 opponent's), from the side to move's view
 - last_move: point of move i-1
 - policy target: move i as an index 0..224
@@ -515,14 +595,16 @@ Step 3: dataset.py builds one row PER POSITION, for every move i >= opening_len:
   (the value loss skips those rows)
 - weight w: from the MOVER's Elo (see data adjustments); moves_to_end = n_moves - i
 - game_id: for grouping and sampling only, never an input to the network
+
 Store as .npz (uint8 boards, int16 labels, int8 values, float32 weights, int32 game ids), ~1.04M rows.
 value_mask (the <= 8 value rows per game) is drawn once with a fixed seed, not per epoch.
 Planes are built when loading; one random symmetry of the 8 is applied to board + last_move + label.
 
-Input planes (4 x 15 x 15, side to move's view): my stones, opponent's stones, last move, all ones
+**Input planes** (4 x 15 x 15, side to move's view): my stones, opponent's stones, last move, all ones
 (the ones plane lets the network see the board edge)
 
-Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
+**Data adjustments for stage 1** (ideas reviewed for this stage), by expected gain:
+
 1. Elo weighting / filtering: the biggest lever. Freestyle15_2 holds 81% of the games but includes
    weak engines, and their moves are bad labels.
    Don't use ratings.txt Elo: each league has its own scale (the same engine in the same year is
@@ -531,7 +613,7 @@ Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
    bonus, average 1500) -> data/records/elo.json. Engines in several leagues/years link the scales.
    Result: RAPFI25 2793 ... WHATATEAM 124; Black bonus +26 Elo; predicted scores match actual ones
    within ~2%; median per game side now _1 1780-2163 > _2 1241-1379, as it should be.
-   Start with w = clip((elo_mover - 1200) / 1000, 0.1, 1.0)  (Elo >= 2200 -> 1.0, <= 1300 -> 0.1).
+   Start with `w = clip((elo_mover - 1200) / 1000, 0.1, 1.0)` (Elo >= 2200 -> 1.0, <= 1300 -> 0.1).
    Compare with a hard filter elo_mover >= 1700. Val/test metrics use moves by Elo >= 2200
    engines only, so "accuracy" means "plays like a strong engine".
 2. Aggregate repeated positions -> natural soft labels. Only 12 openings per year, so the first
@@ -544,7 +626,7 @@ Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
    loss rises while train value loss falls. Optional: value weight * (i / n_moves), since positions
    near the end are more certain.
 4. Loser's last moves: an engine that is already lost may play anything. Down-weight the loser's
-   moves in the last 4 plies (w *= 0.3); keep the winner's.
+   moves in the last 4 plies (`w *= 0.3`); keep the winner's.
 5. Tactics: don't generate puzzles yet. Auto-extract a tactics suite from val/test games: positions
    where the side to move has an immediate five, or must block an opponent's four. Require top-1
    >= 99% there; only if it is lower, oversample such positions in train.
@@ -553,17 +635,26 @@ Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
 7. Keep both players' moves (the loser's are strong-engine moves until the end); colors are already
    balanced (Black 51.8%), so no "am I Black" plane for now.
 
-Model (every number lives in config.py, so experiments only change numbers)
+**Model** (every number lives in config.py, so experiments only change numbers):
+
+```
 BOARD=15, PLANES=4, FILTERS=64, BLOCKS=6, POLICY_CONV_CH=2, VALUE_CONV_CH=1, VALUE_FC=64 (~450k params)
+```
+
 - stem: 3x3 conv FILTERS -> BLOCKS residual blocks (3x3 conv-BN-ReLU-3x3 conv-BN, + skip, ReLU)
 - policy head: 1x1 conv POLICY_CONV_CH -> flatten -> 225 logits; occupied points -> -inf; softmax
 - value head: 1x1 conv VALUE_CONV_CH -> flatten -> dense VALUE_FC, ReLU -> dense 1 -> tanh
+
 Stage 1 starts with FILTERS=32, BLOCKS=4 (CPU); 6x64 only if 4x32 isn't good enough.
 
-Training (config)
+**Training** (config):
+
+```
 BATCH=256, MAX_EPOCHS=20, LR=1e-3 cosine -> LR_MIN=1e-5, WEIGHT_DECAY=1e-4 (L2), LABEL_SMOOTH=0.05,
 VALUE_WEIGHT c=1.0, ELO_LOW=1200, ELO_HIGH=2200, MIN_WEIGHT=0.1, VALUE_POS_PER_GAME=8,
 LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
+```
+
 - loss = weighted policy cross-entropy + c * value MSE (skipped where z is none) + L2
 - Adam; reshuffle across games every epoch; one random symmetry per sample
 - log per epoch: train/val policy loss, value loss, top-1, top-3, value sign accuracy
@@ -572,7 +663,8 @@ LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
   save a checkpoint every epoch so an interrupted run can resume
 - save the best checkpoint by val policy loss, together with the config used
 
-Evaluation (stage 1 is done when all pass)
+**Evaluation** (stage 1 is done when all pass):
+
 - val on Elo >= 2200 moves (fitted Elo from elo.json): top-1 and top-3 accuracy, value sign accuracy (rough expectation:
   top-1 ~45%, top-3 ~70%, value sign > 70%; revise after the first full run)
 - tactics suite: >= 99%
@@ -580,15 +672,16 @@ Evaluation (stage 1 is done when all pass)
   and wins >= 50% vs. MinMax depth 2, colors swapped, 100 games
 - sanity: an empty board gives a roughly symmetric policy (it was never in the data, see Early game)
 
-Files (stage 1): cnn/ config.py, board.py, psq_to_jsonl.py, elo.py, dataset.py, model.py, train.py,
+**Files (stage 1):** cnn/ config.py, board.py, psq_to_jsonl.py, elo.py, dataset.py, model.py, train.py,
 evaluate.py, tests/ (board, psq parsing, Elo join, symmetries, encoding, split leakage)
 
-Milestones (stage 1)
+**Milestones (stage 1)**
+
 1. board.py passes the same cases as tests.cpp
 2. converter: done. data/records/gomocup.jsonl = 24,196 games after dropping 34 illegal + 1,282 duplicates:
    23,389 decisive (Black 51.6%), 470 ties, 337 no five; 1,036,620 positions after the opening;
    opening matched for every game; Elo missing only for FIGRID and MONAS
-3. dataset: done. data/dataset/{train,val,test}.npz = 931,753 / 52,851 / 52,016 rows
+3. dataset: done. `data/dataset/{train,val,test}.npz` = 931,753 / 52,851 / 52,016 rows
    (21,776 / 1,210 / 1,210 games); value rows 171,503 / 9,495 / 9,558; train rows by Elo >= 2200: 118,805;
    mean weight 0.40 (34% of train rows at MIN_WEIGHT 0.1). Checked on all rows: label on an empty point,
    stone counts consistent, last move = opponent stone. Build 10 s; DataLoader ~10 ms per batch of 256.
@@ -600,7 +693,7 @@ Milestones (stage 1)
    Timing on the full train set: ~210 ms per batch of 256 -> ~13 min per epoch, ~4.3 h for 20 epochs
    (early stopping may end sooner). DataLoader workers don't help (2 workers: ~240 ms).
    Label smoothing is spread over LEGAL points only; occupied logits are -1e9 (not -inf, avoids NaN).
-5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
+5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared.
    run1 (4x32, Elo weighting, all config defaults) done: 20 epochs, 4.7 h on the CPU, val improved EVERY
    epoch, best.pt = epoch 19. val policy loss 1.692, top1 51.1%, top3 73.8%, strong (Elo >= 2200) top1 51.4%,
    top3 71.9%, value loss 0.568, value sign 77.7%. Still improving slightly at the end and no train/val
@@ -609,20 +702,21 @@ Milestones (stage 1)
    Epochs slowed to ~300 ms/batch while the laptop was idle on the "Balanced" power mode (Windows moves
    background work to E-cores); ~13.4 min/epoch otherwise.
    evaluate.py on run1 best.pt (cnn/evaluate.py; C++ players via search_algorithms/engine_cli.cpp):
-   - tactics, raw network top-1 on val + test: win now 96.2% (2,343 positions; target 99% NOT met),
-     block the only five point 99.4% (16,651 positions). 58% of the missed wins are positions where BOTH
-     sides have a five point and the network blocks instead of winning (blocking is 7x more common in the
-     data). Harmless when playing: the player and MCTS check "win now / block" in code first.
-   - memorization: 25% of val positions also occur in train, but top-1 there is 51.2% vs. 51.1% on unseen
-     positions -> no measurable memorization; a held-out-opening retrain isn't needed for now.
-     Top-1 is lowest right after the opening (46.7%: engines' opening choices vary most there).
-   - games (top move + win/block check, NO search), 36 Gomocup openings x 2 colors:
-     vs random 72-0, vs MinMax depth 2 56-16 (77.8%), vs MinMax depth 4 52-20 (72.2%).
+    - tactics, raw network top-1 on val + test: win now 96.2% (2,343 positions; target 99% NOT met),
+      block the only five point 99.4% (16,651 positions). 58% of the missed wins are positions where BOTH
+      sides have a five point and the network blocks instead of winning (blocking is 7x more common in the
+      data). Harmless when playing: the player and MCTS check "win now / block" in code first.
+    - memorization: 25% of val positions also occur in train, but top-1 there is 51.2% vs. 51.1% on unseen
+      positions -> no measurable memorization; a held-out-opening retrain isn't needed for now.
+      Top-1 is lowest right after the opening (46.7%: engines' opening choices vary most there).
+    - games (top move + win/block check, NO search), 36 Gomocup openings x 2 colors:
+      vs random 72-0, vs MinMax depth 2 56-16 (77.8%), vs MinMax depth 4 52-20 (72.2%).
+
    Stage 1 targets met except raw "win now" tactics (96.2% < 99%).
    Still optional: Elo weight vs. hard filter (another ~4.5 h run); oversample win positions if the raw
    network's tactics ever matter.
 
-Bugs to test for: symmetry mismatch, flipped value sign for White, row/col swap in psq,
+**Bugs to test for:** symmetry mismatch, flipped value sign for White, row/col swap in psq,
 split leakage (by position instead of game), opening moves used as labels, Elo joined to the wrong
 engine (names in psq vs. ratings.txt), aggregating positions across train and val
 
@@ -634,16 +728,20 @@ Goal: a player = search (calculation) + run1's network (intuition). The network 
 stage; only the search is new. Stage 1's network alone (no search) already beats MinMax depth 4 52-20.
 
 What changes compared with our C++ MCTS (MCTS.cpp):
-| part        | C++ MCTS (now)                               | MCTS + CNN (stage 2)                              |
-| expansion   | one random untried move per simulation       | ALL children at once, each with prior P from the policy |
-| selection   | UCT: Q + c * sqrt(ln N_parent / N)           | PUCT: Q + C_PUCT * P * sqrt(N_parent) / (1 + N)   |
-| leaf value  | random rollout to the end of the game        | value head v in [-1, 1], no rollout               |
-| result      | most visited child                           | most visited child (same)                         |
+
+| part       | C++ MCTS (now)                             | MCTS + CNN (stage 2)                                     |
+|------------|--------------------------------------------|----------------------------------------------------------|
+| expansion  | one random untried move per simulation     | ALL children at once, each with prior P from the policy  |
+| selection  | UCT: Q + c * sqrt(ln N_parent / N)         | PUCT: Q + C_PUCT * P * sqrt(N_parent) / (1 + N)          |
+| leaf value | random rollout to the end of the game      | value head v in [-1, 1], no rollout                      |
+| result     | most visited child                         | most visited child (same)                                |
+
 PUCT: a move gets explored more if the network likes it (P large) and it has few visits (N small);
 Q (the average value found by the search) takes over as visits grow. So the search spends its time on the
 ~5-10 moves the network suggests instead of all ~200 empty points, and checks them by calculation.
 
-One simulation:
+#### One simulation
+
 1. select: from the root, go to the child with the highest Q + U until a leaf (a node not expanded yet)
    or a terminal node. Q is from the point of view of the player choosing (signs flip each level).
 2. at the leaf:
@@ -656,44 +754,56 @@ One simulation:
      children (top MAX_CHILDREN moves by P, renormalized)
 3. backup: add v to every node on the path, flipping the sign at each level (v is for the side to move
    at the leaf; its parent's player sees -v).
+
 After SIMULATIONS simulations: play the most visited root child (if a root child is a proven win, play it).
 
-Decisions (with reasons)
+#### Decisions (with reasons)
+
 - Python first (cnn/mcts_nn.py): the network is in PyTorch, Board and five_points exist, easy to test.
-  C++ + ONNX Runtime only if self-play (stage 3) needs more speed (milestone 8).
+  C++ + ONNX Runtime only if self-play (stage 4) needs more speed (milestone 9).
 - Unvisited children: Q = parent's Q - FPU_REDUCTION ("first play urgency"); with Q = 0 every unvisited
   move would look as good as an average one and the search would spread too thin.
 - MAX_CHILDREN = 40: the policy puts almost all probability on a few moves; skipping the rest saves memory
   and time. Forced moves bypass this limit, so a needed block is never pruned.
 - No Dirichlet noise and temperature 0 (always the most visited move) in stage 2: those are for self-play
-  variety (stage 3). Games stay deterministic; variety comes from the 36 openings x 2 colors.
+  variety (stage 4). Games stay deterministic; variety comes from the 36 openings x 2 colors.
 - Tree reuse: after a move, keep the subtree under the moves actually played (free extra simulations).
   Add after the basic version works.
 
-Speed (measured on the laptop, run1 4x32 network, torch inference_mode)
-| threads | batch 1          | batch 8           | batch 32           |
-| 1       | 2.8 ms (360/s)   | 12.1 ms (660/s)   | 44.6 ms (720/s)    |
-| 4       | 1.7 ms (600/s)   | 5.1 ms (1,580/s)  | 11.0 ms (2,920/s)  |
-| 8       | 1.7 ms (580/s)   | 5.0 ms (1,600/s)  | 7.9 ms (4,040/s)   |
-| 12      | 2.4 ms (430/s)   | 7.3 ms (1,100/s)  | 11.8 ms (2,710/s)  |
--> 12 threads is SLOWER than 4-8 (P-cores vs E-cores); use torch.set_num_threads(4) for search (and try 8
-   for training: the 13 min/epoch of run1 may drop).
--> v1, one leaf at a time: ~400 simulations/s after Python overhead -> 400 simulations ~ 1 s per move.
--> v2, leaf batching (collect LEAF_BATCH leaves per network call; "virtual loss" makes the next leaf go
-   down a different path): ~2-4x more simulations/s. Only if v1 is too slow.
+#### Speed
 
-Config (stage 2 numbers in config.py)
+Measured on the laptop, run1 4x32 network, torch inference_mode:
+
+| threads | batch 1        | batch 8          | batch 32          |
+|---------|----------------|------------------|-------------------|
+| 1       | 2.8 ms (360/s) | 12.1 ms (660/s)  | 44.6 ms (720/s)   |
+| 4       | 1.7 ms (600/s) | 5.1 ms (1,580/s) | 11.0 ms (2,920/s) |
+| 8       | 1.7 ms (580/s) | 5.0 ms (1,600/s) | 7.9 ms (4,040/s)  |
+| 12      | 2.4 ms (430/s) | 7.3 ms (1,100/s) | 11.8 ms (2,710/s) |
+
+- 12 threads is SLOWER than 4-8 (P-cores vs E-cores); use torch.set_num_threads(4) for search (and try 8
+  for training: the 13 min/epoch of run1 may drop).
+- v1, one leaf at a time: ~400 simulations/s after Python overhead -> 400 simulations ~ 1 s per move.
+- v2, leaf batching (collect LEAF_BATCH leaves per network call; "virtual loss" makes the next leaf go
+  down a different path): ~2-4x more simulations/s. Only if v1 is too slow.
+
+#### Config (stage 2 numbers in config.py)
+
+```
 SIMULATIONS=400 (try 100 / 400 / 1600), C_PUCT=1.5 (try 1.0 / 1.5 / 2.5), FPU_REDUCTION=0.2,
 MAX_CHILDREN=40, SEARCH_THREADS=4, LEAF_BATCH=1 (v2: 8), VIRTUAL_LOSS=1 (v2)
+```
 
-Files (stage 2)
+#### Files (stage 2)
+
 - cnn/mcts_nn.py: Node, MCTS (search, select, expand, backup), NetMCTSPlayer (choose(board), like the
   players in evaluate.py)
 - cnn/tests/test_mcts_nn.py
 - cnn/play.py: play against it in the terminal (same input as main.cpp: column letter + row number, undo)
-- evaluate.py: add "mcts:<simulations>" as a player for the matches
+- evaluate.py: add `mcts:<simulations>` as a player for the matches
 
-Tests to write
+#### Tests to write
+
 - backup flips the sign each level; visits at the root's children add up to SIMULATIONS (minus forced)
 - PUCT picks the high-prior child first, and a child with a much better Q later
 - forced moves: win in 1 is played with any network (even an untrained one); the only block is played;
@@ -702,37 +812,39 @@ Tests to write
 - a terminal node is never expanded; the root's board is unchanged after the search
 - the same position with colors swapped (mirror) gives the mirrored move
 
-Evaluation (36 openings x 2 colors, like stage 1)
+#### Evaluation (36 openings x 2 colors, like stage 1)
+
 - vs the raw network (stage 1 player): the search must ADD strength; target >= 70%
 - vs MinMax depth 4 and depth 6, vs the C++ MCTS (e.g. 20,000 simulations): target >= 60% vs depth 6
 - simulations scaling: 100 vs 400 vs 1600 against the same opponent: score should rise with simulations
 - tactics suite from stage 1 with search: win now must be 100% (forced moves), block 100%
 - time per move: report the average; keep <= ~2 s at the default SIMULATIONS
 
-Milestones (stage 2)
-6a. mcts_nn.py + tests pass; plays legal games against itself -- done (13 tests in test_mcts_nn.py).
-    First match, 400 simulations vs. the raw network (stage 1 player), 6 openings x 2 colors: 12-0,
-    ~0.3 s per searched move (forced moves and proven nodes need no network call).
-    Found while testing: with a UNIFORM prior, FPU_REDUCTION 0.2 keeps the search in the first moves it
-    tried (an unvisited move scores -0.2 + a tiny bonus); fine with the real network's peaked priors.
-    In evaluate.py the players are now: net, net-raw, netmcts:<n>, random, minimax:<d>, cppmcts:<n>
-    (the C++ MCTS was "mcts:<n>" before); --games-only skips parts 1 and 2.
-6b. beats the raw network >= 70% at 400 simulations -- done: 72-0 (36 openings x 2 colors, 480 s).
-    Also vs MinMax depth 4: 72-0 (the raw network alone was 52-20).
-6c. beats MinMax depth 6 >= 60%; table: score vs. simulations (100 / 400 / 1600)
-    -- first part done: 400 simulations vs MinMax depth 6: 68-4 (94.4%); wins as Black 36/36, as White
-    32/36; avg 40 moves; 5033 s (84 min, MinMax depth 6 used most of the time). Still to do: the
-    100 / 1600 simulations table.
-    The 4 losses (openings 1, 5, 8, 34, all as White; replayed exactly, both players are deterministic)
-    were all lost to forcing threat sequences: fours that must be answered, then a double threat or an
-    open four (opening 8 is a pure VCF). The search still rated its position > 0 a few moves before; with
-    6,400 simulations openings 1 and 8 still play the same losing move (a network blind spot), openings 5
-    and 34 change their move. Fix later: a small VCF search + self-play (stage 4).
-6d. play.py: playable by a human in the terminal -- done: python -m cnn.play [--color black|white]
-    [--sims N] [--opening random|N]. Same input as main.cpp (H7, undo takes back 2 moves) + quit; shows
-    the AI's time, visits and win estimate. Tiny opening book for the first 2 moves (center, then a
-    diagonal neighbour), because the network never saw an empty or one-stone board. 27 tests (test_play.py).
-6e. (if needed) leaf batching: same moves as v1 at the same simulations, more simulations per second
+#### Milestones (stage 2)
+
+- **6a.** mcts_nn.py + tests pass; plays legal games against itself -- done (13 tests in test_mcts_nn.py).
+  First match, 400 simulations vs. the raw network (stage 1 player), 6 openings x 2 colors: 12-0,
+  ~0.3 s per searched move (forced moves and proven nodes need no network call).
+  Found while testing: with a UNIFORM prior, FPU_REDUCTION 0.2 keeps the search in the first moves it
+  tried (an unvisited move scores -0.2 + a tiny bonus); fine with the real network's peaked priors.
+  In evaluate.py the players are now: `net`, `net-raw`, `netmcts:<n>`, `random`, `minimax:<d>`, `cppmcts:<n>`
+  (the C++ MCTS was `mcts:<n>` before); `--games-only` skips parts 1 and 2.
+- **6b.** beats the raw network >= 70% at 400 simulations -- done: 72-0 (36 openings x 2 colors, 480 s).
+  Also vs MinMax depth 4: 72-0 (the raw network alone was 52-20).
+- **6c.** beats MinMax depth 6 >= 60%; table: score vs. simulations (100 / 400 / 1600)
+  -- first part done: 400 simulations vs MinMax depth 6: 68-4 (94.4%); wins as Black 36/36, as White
+  32/36; avg 40 moves; 5033 s (84 min, MinMax depth 6 used most of the time). Still to do: the
+  100 / 1600 simulations table.
+  The 4 losses (openings 1, 5, 8, 34, all as White; replayed exactly, both players are deterministic)
+  were all lost to forcing threat sequences: fours that must be answered, then a double threat or an
+  open four (opening 8 is a pure VCF). The search still rated its position > 0 a few moves before; with
+  6,400 simulations openings 1 and 8 still play the same losing move (a network blind spot), openings 5
+  and 34 change their move. Fix later: a small VCF search + self-play (stage 4).
+- **6d.** play.py: playable by a human in the terminal -- done: `python -m cnn.play [--color black|white]
+  [--sims N] [--opening random|N]`. Same input as main.cpp (H7, undo takes back 2 moves) + quit; shows
+  the AI's time, visits and win estimate. Tiny opening book for the first 2 moves (center, then a
+  diagonal neighbour), because the network never saw an empty or one-stone board. 27 tests (test_play.py).
+- **6e.** (if needed) leaf batching: same moves as v1 at the same simulations, more simulations per second
 
 ### stage 3 plan: deploy (play against the AI online)
 
@@ -740,43 +852,60 @@ Decided 2026-12-13: put the AI online first, as a finished product; self-play co
 Goal of this stage: a public web page where anyone can play the stage 2 AI (MCTS + run1 network).
 PostgreSQL, accounts and PvP come after this first version is online.
 
-Where the AI runs: on the server, as a separate Python service (option B1)
-                           (public)                 (public)                    (internal only)
-  browser (Nuxt) --HTTPS--> NestJS: rules, games --HTTP--> AI service (FastAPI): mcts_nn.py + run1
-  Why B1 and not the browser (option A: ONNX + MCTS rewritten in TypeScript, running on the player's device):
-  | point                       | A: in the browser                     | B1: Python AI service                 |
-  | development                 | ~20-35 h (rewrite MCTS in TS + checks)| ~10-18 h (wrap the existing code)     |
-  | later search changes        | made twice (Python + TS)              | made once                              |
-  | money, few players          | ~$5-6/month (still needs NestJS + DB) | ~$5-12/month (one 2 GB server)        |
-  | money, many players         | flat                                  | grows with players                     |
-  | speed                       | depends on the player's device        | the same for everyone                  |
-  | trust (ratings, history)    | the client can fake the AI's moves    | the server decides the AI's moves      |
-  The NestJS <-> AI API (moves -> move) is the only connection, so a browser AI could still be added later
-  (e.g. a casual mode) without changing the rest.
+#### Where the AI runs: on the server, as a separate Python service (option B1)
 
-Measured cost of one AI move (laptop, 400 simulations, 36 real positions; forced moves cost ~0)
+```
+                          (public)                    (public)                  (internal only)
+browser (Nuxt) --HTTPS--> NestJS: rules, games --HTTP--> AI service (FastAPI): mcts_nn.py + run1
+```
+
+Why B1 and not the browser (option A: ONNX + MCTS rewritten in TypeScript, running on the player's device):
+
+| point                    | A: in the browser                      | B1: Python AI service             |
+|--------------------------|----------------------------------------|-----------------------------------|
+| development              | ~20-35 h (rewrite MCTS in TS + checks) | ~10-18 h (wrap the existing code) |
+| later search changes     | made twice (Python + TS)               | made once                         |
+| money, few players       | ~$5-6/month (still needs NestJS + DB)  | ~$5-12/month (one 2 GB server)    |
+| money, many players      | flat                                   | grows with players                |
+| speed                    | depends on the player's device         | the same for everyone             |
+| trust (ratings, history) | the client can fake the AI's moves     | the server decides the AI's moves |
+
+The NestJS <-> AI API (moves -> move) is the only connection, so a browser AI could still be added later
+(e.g. a casual mode) without changing the rest.
+
+#### Measured cost of one AI move
+
+Laptop, 400 simulations, 36 real positions; forced moves cost ~0:
+
 | threads | time per move | CPU per move |
+|---------|---------------|--------------|
 | 1       | 0.35 s        | 0.34 s       |
 | 2       | 0.28 s        | 0.56 s       |
 | 4       | 0.26 s        | 1.04 s       |
--> on the server: 1 thread per search (4 threads is only 25% faster for 3x the CPU).
--> memory: ~210 MB per AI process (mostly PyTorch). PyTorch install: ~514 MB.
--> estimate for a shared cloud vCPU (~1.5x slower): ~0.5 s CPU per move, ~20 AI moves per game ->
-   ~10 s CPU per game -> one vCPU ~ 360 games/hour, ~10 players at the same time without waiting.
--> MCTS is mostly Python code, so it holds the GIL: more searches at once need more PROCESSES
-   (uvicorn --workers N, N = vCPUs), not more threads. Each worker loads its own model (~210 MB).
 
-AI service API (internal; only NestJS calls it)
-  POST /move   {"moves": [[row, col], ...], "simulations": 400}
-           ->  {"move": [row, col], "forced": false, "q": 0.12, "visits": 310, "simulations": 400,
-                "seconds": 0.41, "model": "run1"}
-               moves: every move from the start, Black first; (row, col) 0-based, like board.py
-               errors: 400 illegal move list / game already over / board full; 422 wrong JSON shape
-               simulations: optional, capped at MAX_SIMULATIONS; empty or one-stone board -> opening book
-  GET  /health ->  {"ok": true, "model": "run1", "workers": N}
-  The service never stores games: NestJS sends the whole move list each time (stateless, easy to restart).
+- on the server: 1 thread per search (4 threads is only 25% faster for 3x the CPU).
+- memory: ~210 MB per AI process (mostly PyTorch). PyTorch install: ~514 MB.
+- estimate for a shared cloud vCPU (~1.5x slower): ~0.5 s CPU per move, ~20 AI moves per game ->
+  ~10 s CPU per game -> one vCPU ~ 360 games/hour, ~10 players at the same time without waiting.
+- MCTS is mostly Python code, so it holds the GIL: more searches at once need more PROCESSES
+  (`uvicorn --workers N`, N = vCPUs), not more threads. Each worker loads its own model (~210 MB).
 
-Decisions (with reasons)
+#### AI service API (internal; only NestJS calls it)
+
+```
+POST /move   {"moves": [[row, col], ...], "simulations": 400}
+         ->  {"move": [row, col], "forced": false, "q": 0.12, "visits": 310, "simulations": 400,
+              "seconds": 0.41, "model": "run1"}
+GET  /health ->  {"ok": true, "model": "run1", "workers": N}
+```
+
+- moves: every move from the start, Black first; (row, col) 0-based, like board.py
+- errors: 400 illegal move list / game already over / board full; 422 wrong JSON shape
+- simulations: optional, capped at MAX_SIMULATIONS; empty or one-stone board -> opening book
+- the service never stores games: NestJS sends the whole move list each time (stateless, easy to restart)
+
+#### Decisions (with reasons)
+
 - Rules stay in NestJS (legal move? winner?). The AI service only answers "which move"; it also checks
   the move list, so a bad request can't crash it.
 - Model file: a weights-only copy of best.pt (best.pt also holds the optimizer state: 2.3 MB vs ~0.8 MB)
@@ -790,7 +919,8 @@ Decisions (with reasons)
 - Rate limit in NestJS (e.g. 30 moves per minute per IP, @nestjs/throttler), so nobody can use up the CPU.
   If all AI workers are busy, requests wait (queue); if the wait is too long (> 10 s), answer 503 "busy".
 
-To decide before coding (discuss)
+#### To decide before coding (discuss)
+
 - Repo layout: (a) one monorepo: move gomoku-online's backend/ and frontend/ into this repo (git subtree
   keeps their history) -> one docker-compose, one CI, one README; this repo's .gitignore already has Node
   entries. (b) keep two repos; docker-compose in gomoku-online builds the AI image from ../gomoku.
@@ -802,19 +932,21 @@ To decide before coding (discuss)
 - Host: compare prices on the day (they changed several times in 2026), then measure the real speed of
   one AI move on that server before paying for a bigger one. 2 GB RAM is enough for everything.
 
-Files (stage 3; paths assume the monorepo)
-- cnn/export_model.py: best.pt -> models/run1.pt (weights + config only)
-- ai_service/app.py: FastAPI app (POST /move, GET /health), loads the model once per worker
-- ai_service/requirements.txt: CPU-only torch, numpy, fastapi, uvicorn
-- ai_service/Dockerfile
-- ai_service/tests/test_app.py (FastAPI TestClient)
-- backend/src/ai/ai.client.ts: calls the AI service (timeout, errors -> 503)
-- backend/src/game/*: games in memory (as now), create with a color, move -> human move + AI answer
-- frontend/app/*: choose color, board, last move marked, "AI is thinking...", result, new game
-- docker-compose.yml: caddy (HTTPS, the only public ports 80/443), frontend, backend, ai
-- .github/workflows/ci.yml: pytest + NestJS tests on every push
+#### Files (stage 3; paths assume the monorepo)
 
-Tests to write
+- `cnn/export_model.py`: best.pt -> models/run1.pt (weights + config only)
+- `ai_service/app.py`: FastAPI app (POST /move, GET /health), loads the model once per worker
+- `ai_service/requirements.txt`: CPU-only torch, numpy, fastapi, uvicorn
+- `ai_service/Dockerfile`
+- `ai_service/tests/test_app.py` (FastAPI TestClient)
+- `backend/src/ai/ai.client.ts`: calls the AI service (timeout, errors -> 503)
+- `backend/src/game/*`: games in memory (as now), create with a color, move -> human move + AI answer
+- `frontend/app/*`: choose color, board, last move marked, "AI is thinking...", result, new game
+- `docker-compose.yml`: caddy (HTTPS, the only public ports 80/443), frontend, backend, ai
+- `.github/workflows/ci.yml`: pytest + NestJS tests on every push
+
+#### Tests to write
+
 - AI service: returns a legal move; same move as NetMCTSPlayer for the same position and simulations
   (both are deterministic); empty board -> center; win in 1 / only block are played; illegal list,
   finished game, full board -> 400; simulations above the cap are capped; /health works
@@ -823,21 +955,26 @@ Tests to write
 - load test (small script): N games at the same time against the running stack; report the average and
   slowest response time
 
-Milestones (stage 3)
-7a. export_model.py + ai_service with tests pass; the service plays the same moves as play.py
-7b. AI service in Docker: docker run, POST /move works; report image size and time per move
-7c. NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
-7d. frontend playable against the AI locally (both colors)
-7e. docker compose up runs the whole app locally; load test: 10 games at once
-7f. online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
-    themselves; README with the link and how to run it
-7g. CI: tests run on every push
+#### Milestones (stage 3)
+
+- **7a.** export_model.py + ai_service with tests pass; the service plays the same moves as play.py
+- **7b.** AI service in Docker: docker run, POST /move works; report image size and time per move
+- **7c.** NestJS calls the AI service; TS MinMax removed or kept as "easy" (decided above); API errors fixed
+- **7d.** frontend playable against the AI locally (both colors)
+- **7e.** docker compose up runs the whole app locally; load test: 10 games at once
+- **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
+  themselves; README with the link and how to run it
+- **7g.** CI: tests run on every push
+
 After 7f: PostgreSQL (save games), accounts, online PvP (old plan in gomoku-online/docs/PROJECT_PLAN.md)
 
 ### later stages
 
-Stage 4: self-play loop (after the first online version; a new model goes online by replacing
-models/run1.pt -> models/runN.pt and restarting the AI service)
+#### Stage 4: self-play loop
+
+After the first online version; a new model goes online by replacing models/run1.pt -> models/runN.pt
+and restarting the AI service.
+
 - MCTS + CNN plays itself, 200-400 simulations per move
 - 70-80% of games start from Gomocup openings, 20-30% from an empty board
 - Dirichlet noise at the root, temperature 1 for the first ~10 moves
@@ -845,27 +982,32 @@ models/run1.pt -> models/runN.pt and restarting the AI service)
 - train on recent self-play games + some Gomocup data; new network must beat old one >= 55% to replace it
 - add search-found VCF/VCT puzzles as 10-20% of the data
 
-Early game (Gomocup openings never show the first moves)
+#### Early game (Gomocup openings never show the first moves)
+
 - opening book: Black plays the center first; White answers next to it
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
 Files (later): cnn/self_play.py
 
-Milestones (later)
-6. MCTS + CNN beats MinMax (see stage 2: 6a-6e)
-7. online: anyone can play the AI on the web (see stage 3: 7a-7g)
-8. self-play: round N network beats round 1; the lost games vs MinMax depth 6 showed the next weak
-   spot: long forcing lines (VCF: continuous fours) that even 6,400 simulations miss -> also add a
-   small VCF search before MCTS
-9. (optional) ONNX + C++ MCTS gives the same moves, faster
+#### Milestones (later)
 
-thoughts:
+- **6.** MCTS + CNN beats MinMax (see stage 2: 6a-6e)
+- **7.** online: anyone can play the AI on the web (see stage 3: 7a-7g)
+- **8.** self-play: round N network beats round 1; the lost games vs MinMax depth 6 showed the next weak
+  spot: long forcing lines (VCF: continuous fours) that even 6,400 simulations miss -> also add a
+  small VCF search before MCTS
+- **9.** (optional) ONNX + C++ MCTS gives the same moves, faster
+
+#### thoughts
+
 for ai training, in order to train ai to spot weeknesses, when creating chess data we can make one of the ai play moves that's not the best choice, or even write a function that detects the lose move(if we don't play there, then we would loose instantly(opponent will play there and win))...
-playing a random move some of the time = epsilon-greedy, adds variety to the data
-make special training data where you can win by playing one correct step or two steps, to train the model to play the winning step. Add weights as well. 
 
-3 Or use the search’s evaluation score as the value target instead of the final result. (try to balence these two)
+playing a random move some of the time = epsilon-greedy, adds variety to the data
+
+make special training data where you can win by playing one correct step or two steps, to train the model to play the winning step. Add weights as well.
+
+3 Or use the search's evaluation score as the value target instead of the final result. (try to balence these two)
 
 An optional shortcut for step 1: Gomocup publishes game records from very strong engines. Training first on those gives a much stronger starting network than games between your own early engines.
 
