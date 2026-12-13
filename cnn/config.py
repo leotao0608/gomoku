@@ -44,3 +44,10 @@ WEIGHT_DECAY = 1e-4
 LABEL_SMOOTH = 0.05
 VALUE_WEIGHT = 1.0
 EARLY_STOP_PATIENCE = 3
+
+# ---------- stage 2: MCTS guided by the network (mcts_nn.py) ----------
+SIMULATIONS = 400        # simulations per move (try 100 / 400 / 1600)
+C_PUCT = 1.5             # how much the prior P counts against the value Q found so far (try 1.0 / 2.5)
+FPU_REDUCTION = 0.2      # an unvisited move starts at (parent's value - this)
+MAX_CHILDREN = 40        # keep only the most likely moves by prior (forced moves are always kept)
+SEARCH_THREADS = 4       # torch threads while searching (measured: 4-8 is faster than 12)

@@ -5,6 +5,7 @@ Run from the gomoku folder (venv active):
     python -m cnn.evaluate                                   best.pt of run1, all three parts
     python -m cnn.evaluate --checkpoint data/checkpoints/run1/best.pt --opponents random minimax:2 minimax:4
     python -m cnn.evaluate --no-games                        only parts 1 and 2 (fast)
+    python -m cnn.evaluate --games-only --player netmcts:400 --opponents net minimax:4
 
 1. Tactics: positions from val + test where the side to move can make five now ("win"), or must
    block the opponent's only five point ("block"). The network's first choice must be right;
@@ -14,8 +15,9 @@ Run from the gomoku folder (venv active):
    near the opening repeat across games.
 3. Games: the network (top move + "win now / block a five" check, no search) against other players,
    from every Gomocup opening, each opening twice with colors swapped.
-   Opponents: random (a random point next to a stone), minimax:<depth> and mcts:<simulations>
-   (your C++ players, through search_algorithms/build/engine_cli.exe; see engine_cli.cpp to build it).
+   Players: net (no search), net-raw (no win/block check either), netmcts:<simulations> (mcts_nn.py),
+   random (a random point next to a stone), minimax:<depth> and cppmcts:<simulations> (your C++ players,
+   through search_algorithms/build/engine_cli.exe; see engine_cli.cpp to build it).
 Results are printed and saved next to the checkpoint as eval.json.
 """
 import argparse
@@ -199,10 +201,12 @@ class RandomNearPlayer:
 
 
 class EnginePlayer:
-    """A C++ player through engine_cli.exe. spec: "minimax:<depth>" or "mcts:<simulations>"."""
+    """A C++ player through engine_cli.exe. spec: "minimax:<depth>" or "cppmcts:<simulations>"."""
 
     def __init__(self, spec: str, exe: Path = ENGINE, seed: int = 0) -> None:
         kind, number = spec.split(":")
+        if kind not in ("minimax", "cppmcts"):
+            raise ValueError(f"unknown C++ player {spec!r}")
         self.name, self.request = spec, (f"minimax {int(number)}" if kind == "minimax"
                                          else f"mcts {int(number)} {seed}")
         if not exe.exists():
@@ -269,6 +273,9 @@ def make_player(spec: str, model: GomokuNet):
         return RandomNearPlayer(seed=0)
     if spec in ("net", "net-raw"):
         return NetPlayer(model, tactics=spec == "net")
+    if spec.startswith("netmcts:"):
+        from cnn.mcts_nn import NetMCTSPlayer      # imported here: mcts_nn imports this module
+        return NetMCTSPlayer(model, simulations=int(spec.split(":")[1]))
     return EnginePlayer(spec)
 
 
@@ -278,33 +285,36 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate a trained network (stage 1)")
     parser.add_argument("--checkpoint", type=Path, default=Path("data/checkpoints/run1/best.pt"))
     parser.add_argument("--opponents", nargs="*", default=["random", "minimax:2", "minimax:4"])
-    parser.add_argument("--player", default="net", choices=["net", "net-raw"])
-    parser.add_argument("--no-games", action="store_true")
+    parser.add_argument("--player", default="net", help="net, net-raw or netmcts:<simulations>")
+    parser.add_argument("--max-openings", type=int, default=None, help="use only the first N openings")
+    parser.add_argument("--no-games", action="store_true", help="only parts 1 and 2")
+    parser.add_argument("--games-only", action="store_true", help="only part 3")
     args = parser.parse_args()
 
     model = load_model(args.checkpoint)
     records = [json.loads(line) for line in config.RECORDS.open(encoding="utf-8")]
-    val, test = load_split(config.DATASET_DIR / "val.npz"), load_split(config.DATASET_DIR / "test.npz")
     report = {"checkpoint": str(args.checkpoint)}
 
-    held_out = {k: np.concatenate([val[k], test[k]]) for k in val}
-    report["tactics"] = t = tactics(model, held_out)
-    print("1. tactics (val + test):")
-    for name in ("win", "block"):
-        print(f"   {name:5s}: {t[name]['positions']:5d} positions, network right {t[name]['network_correct']:.1%}"
-              f"  (engines played it {t[name]['engine_correct']:.1%})")
-    print(f"   skipped {t['lost_skipped']} lost positions (opponent has two five points)")
+    if not args.games_only:
+        val, test = load_split(config.DATASET_DIR / "val.npz"), load_split(config.DATASET_DIR / "test.npz")
+        held_out = {k: np.concatenate([val[k], test[k]]) for k in val}
+        report["tactics"] = t = tactics(model, held_out)
+        print("1. tactics (val + test):")
+        for name in ("win", "block"):
+            print(f"   {name:5s}: {t[name]['positions']:5d} positions, network right {t[name]['network_correct']:.1%}"
+                  f"  (engines played it {t[name]['engine_correct']:.1%})")
+        print(f"   skipped {t['lost_skipped']} lost positions (opponent has two five points)")
 
-    add_plies_since_opening(val, records)
-    report["memorization"] = m = memorization(model, load_split(config.DATASET_DIR / "train.npz"), val)
-    print(f"2. memorization: {m['seen_in_train']:.1%} of val positions also occur in train; "
-          f"top-1 there {m['top1_seen']:.1%}, on unseen positions {m['top1_unseen']:.1%}")
-    for bucket, v in m["by_plies"].items():
-        print(f"   {bucket:>5} plies after the opening: {v['rows']:6d} rows, {v['seen_in_train']:.0%} seen in train, "
-              f"top-1 {v['top1']:.1%}")
+        add_plies_since_opening(val, records)
+        report["memorization"] = m = memorization(model, load_split(config.DATASET_DIR / "train.npz"), val)
+        print(f"2. memorization: {m['seen_in_train']:.1%} of val positions also occur in train; "
+              f"top-1 there {m['top1_seen']:.1%}, on unseen positions {m['top1_unseen']:.1%}")
+        for bucket, v in m["by_plies"].items():
+            print(f"   {bucket:>5} plies after the opening: {v['rows']:6d} rows, {v['seen_in_train']:.0%} seen in train, "
+                  f"top-1 {v['top1']:.1%}")
 
     if not args.no_games:
-        openings = gomocup_openings(records)
+        openings = gomocup_openings(records)[:args.max_openings]
         me = make_player(args.player, model)
         report["games"] = {}
         print(f"3. games: {me.name} vs. each opponent, {len(openings)} openings x 2 colors")
@@ -319,7 +329,8 @@ def main() -> None:
                   f"wins as Black {r['wins_as_black']}, as White {r['wins_as_white']}; "
                   f"avg {r['plies'] / r['games']:.0f} moves; {time.time() - t0:.0f} s")
 
-    out = args.checkpoint.parent / "eval.json"
+    name = "eval.json" if not args.games_only else f"games_{args.player.replace(':', '')}.json"
+    out = args.checkpoint.parent / name
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"saved {out}")
 

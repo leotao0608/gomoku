@@ -628,12 +628,106 @@ engine (names in psq vs. ratings.txt), aggregating positions across train and va
 
 Decided: PyTorch (not TensorFlow). Later export with torch.onnx for the C++ MCTS.
 
-### later stages (not part of the first training)
+### stage 2 plan: MCTS guided by the network (no new training)
 
-MCTS + CNN
-- PUCT selection: Q + c * P * sqrt(N_parent) / (1 + N); network value replaces rollouts
-- keep hard-coded "win now / block four" checks
-- start in Python; later export to ONNX and run in C++ with ONNX Runtime
+Goal: a player = search (calculation) + run1's network (intuition). The network never changes in this
+stage; only the search is new. Stage 1's network alone (no search) already beats MinMax depth 4 52-20.
+
+What changes compared with our C++ MCTS (MCTS.cpp):
+| part        | C++ MCTS (now)                               | MCTS + CNN (stage 2)                              |
+| expansion   | one random untried move per simulation       | ALL children at once, each with prior P from the policy |
+| selection   | UCT: Q + c * sqrt(ln N_parent / N)           | PUCT: Q + C_PUCT * P * sqrt(N_parent) / (1 + N)   |
+| leaf value  | random rollout to the end of the game        | value head v in [-1, 1], no rollout               |
+| result      | most visited child                           | most visited child (same)                         |
+PUCT: a move gets explored more if the network likes it (P large) and it has few visits (N small);
+Q (the average value found by the search) takes over as visits grow. So the search spends its time on the
+~5-10 moves the network suggests instead of all ~200 empty points, and checks them by calculation.
+
+One simulation:
+1. select: from the root, go to the child with the highest Q + U until a leaf (a node not expanded yet)
+   or a terminal node. Q is from the point of view of the player choosing (signs flip each level).
+2. at the leaf:
+   - terminal (five or full board): value is exact (+1 / -1 / 0), nothing to expand
+   - forced (checked in code, like evaluate.py's five_points, at EVERY node, not only the root):
+     side to move has a five point -> only child = that move (a proven win);
+     opponent has exactly one five point -> only child = the block;
+     opponent has two or more -> proven loss, value -1, no network call
+   - otherwise: one network call -> priors P (softmax over legal points) and value v; create the
+     children (top MAX_CHILDREN moves by P, renormalized)
+3. backup: add v to every node on the path, flipping the sign at each level (v is for the side to move
+   at the leaf; its parent's player sees -v).
+After SIMULATIONS simulations: play the most visited root child (if a root child is a proven win, play it).
+
+Decisions (with reasons)
+- Python first (cnn/mcts_nn.py): the network is in PyTorch, Board and five_points exist, easy to test.
+  C++ + ONNX Runtime only if self-play (stage 3) needs more speed (milestone 8).
+- Unvisited children: Q = parent's Q - FPU_REDUCTION ("first play urgency"); with Q = 0 every unvisited
+  move would look as good as an average one and the search would spread too thin.
+- MAX_CHILDREN = 40: the policy puts almost all probability on a few moves; skipping the rest saves memory
+  and time. Forced moves bypass this limit, so a needed block is never pruned.
+- No Dirichlet noise and temperature 0 (always the most visited move) in stage 2: those are for self-play
+  variety (stage 3). Games stay deterministic; variety comes from the 36 openings x 2 colors.
+- Tree reuse: after a move, keep the subtree under the moves actually played (free extra simulations).
+  Add after the basic version works.
+
+Speed (measured on the laptop, run1 4x32 network, torch inference_mode)
+| threads | batch 1          | batch 8           | batch 32           |
+| 1       | 2.8 ms (360/s)   | 12.1 ms (660/s)   | 44.6 ms (720/s)    |
+| 4       | 1.7 ms (600/s)   | 5.1 ms (1,580/s)  | 11.0 ms (2,920/s)  |
+| 8       | 1.7 ms (580/s)   | 5.0 ms (1,600/s)  | 7.9 ms (4,040/s)   |
+| 12      | 2.4 ms (430/s)   | 7.3 ms (1,100/s)  | 11.8 ms (2,710/s)  |
+-> 12 threads is SLOWER than 4-8 (P-cores vs E-cores); use torch.set_num_threads(4) for search (and try 8
+   for training: the 13 min/epoch of run1 may drop).
+-> v1, one leaf at a time: ~400 simulations/s after Python overhead -> 400 simulations ~ 1 s per move.
+-> v2, leaf batching (collect LEAF_BATCH leaves per network call; "virtual loss" makes the next leaf go
+   down a different path): ~2-4x more simulations/s. Only if v1 is too slow.
+
+Config (stage 2 numbers in config.py)
+SIMULATIONS=400 (try 100 / 400 / 1600), C_PUCT=1.5 (try 1.0 / 1.5 / 2.5), FPU_REDUCTION=0.2,
+MAX_CHILDREN=40, SEARCH_THREADS=4, LEAF_BATCH=1 (v2: 8), VIRTUAL_LOSS=1 (v2)
+
+Files (stage 2)
+- cnn/mcts_nn.py: Node, MCTS (search, select, expand, backup), NetMCTSPlayer (choose(board), like the
+  players in evaluate.py)
+- cnn/tests/test_mcts_nn.py
+- cnn/play.py: play against it in the terminal (same input as main.cpp: column letter + row number, undo)
+- evaluate.py: add "mcts:<simulations>" as a player for the matches
+
+Tests to write
+- backup flips the sign each level; visits at the root's children add up to SIMULATIONS (minus forced)
+- PUCT picks the high-prior child first, and a child with a much better Q later
+- forced moves: win in 1 is played with any network (even an untrained one); the only block is played;
+  two five points for the opponent -> proven loss, no crash
+- win in 2 (open four: two winning points next move) is found with enough simulations
+- a terminal node is never expanded; the root's board is unchanged after the search
+- the same position with colors swapped (mirror) gives the mirrored move
+
+Evaluation (36 openings x 2 colors, like stage 1)
+- vs the raw network (stage 1 player): the search must ADD strength; target >= 70%
+- vs MinMax depth 4 and depth 6, vs the C++ MCTS (e.g. 20,000 simulations): target >= 60% vs depth 6
+- simulations scaling: 100 vs 400 vs 1600 against the same opponent: score should rise with simulations
+- tactics suite from stage 1 with search: win now must be 100% (forced moves), block 100%
+- time per move: report the average; keep <= ~2 s at the default SIMULATIONS
+
+Milestones (stage 2)
+6a. mcts_nn.py + tests pass; plays legal games against itself -- done (13 tests in test_mcts_nn.py).
+    First match, 400 simulations vs. the raw network (stage 1 player), 6 openings x 2 colors: 12-0,
+    ~0.3 s per searched move (forced moves and proven nodes need no network call).
+    Found while testing: with a UNIFORM prior, FPU_REDUCTION 0.2 keeps the search in the first moves it
+    tried (an unvisited move scores -0.2 + a tiny bonus); fine with the real network's peaked priors.
+    In evaluate.py the players are now: net, net-raw, netmcts:<n>, random, minimax:<d>, cppmcts:<n>
+    (the C++ MCTS was "mcts:<n>" before); --games-only skips parts 1 and 2.
+6b. beats the raw network >= 70% at 400 simulations -- done: 72-0 (36 openings x 2 colors, 480 s).
+    Also vs MinMax depth 4: 72-0 (the raw network alone was 52-20). The depth 6 match was cut off when
+    the session ended (no result yet).
+6c. beats MinMax depth 6 >= 60%; table: score vs. simulations (100 / 400 / 1600)
+6d. play.py: playable by a human in the terminal -- done: python -m cnn.play [--color black|white]
+    [--sims N] [--opening random|N]. Same input as main.cpp (H7, undo takes back 2 moves) + quit; shows
+    the AI's time, visits and win estimate. Tiny opening book for the first 2 moves (center, then a
+    diagonal neighbour), because the network never saw an empty or one-stone board. 27 tests (test_play.py).
+6e. (if needed) leaf batching: same moves as v1 at the same simulations, more simulations per second
+
+### later stages
 
 Self-play loop
 - MCTS + CNN plays itself, 200-400 simulations per move
@@ -648,10 +742,10 @@ Early game (Gomocup openings never show the first moves)
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
-Files (later): cnn/ mcts_nn.py, self_play.py
+Files (later): cnn/self_play.py
 
 Milestones (later)
-6. MCTS + CNN beats MinMax
+6. MCTS + CNN beats MinMax (see stage 2: 6a-6e)
 7. self-play: round N network beats round 1
 8. (optional) ONNX + C++ MCTS gives the same moves, faster
 
