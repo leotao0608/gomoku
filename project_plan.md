@@ -515,7 +515,7 @@ Step 3: dataset.py builds one row PER POSITION, for every move i >= opening_len:
   (the value loss skips those rows)
 - weight w: from the MOVER's Elo (see data adjustments); moves_to_end = n_moves - i
 - game_id: for grouping and sampling only, never an input to the network
-Store as .npz (uint8 boards, int16 labels, int8 values, float16 weights, int32 game ids), ~650k rows.
+Store as .npz (uint8 boards, int16 labels, int8 values, float16 weights, int32 game ids), ~1.04M rows.
 Planes are built when loading; one random symmetry of the 8 is applied to board + last_move + label.
 
 Input planes (4 x 15 x 15, side to move's view): my stones, opponent's stones, last move, all ones
@@ -523,9 +523,15 @@ Input planes (4 x 15 x 15, side to move's view): my stones, opponent's stones, l
 
 Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
 1. Elo weighting / filtering: the biggest lever. Freestyle15_2 holds 81% of the games but includes
-   engines down to Elo ~600, and their moves are bad labels. Start with
-   w = clip((elo_mover - 1200) / 800, 0.1, 1.0)  (Elo >= 2000 -> 1.0, Elo 1200 -> 0.1).
-   Compare with a hard filter elo_mover >= 1500. Val/test metrics use moves by Elo >= 1800
+   weak engines, and their moves are bad labels.
+   Don't use ratings.txt Elo: each league has its own scale (the same engine in the same year is
+   rated 600-950 higher in _2 than in _1), and FIGRID / MONAS have none.
+   Decided: cnn/elo.py fits ONE Elo for all 53 engines from all games (Bradley-Terry + a first-move
+   bonus, average 1500) -> data/records/elo.json. Engines in several leagues/years link the scales.
+   Result: RAPFI25 2793 ... WHATATEAM 124; Black bonus +26 Elo; predicted scores match actual ones
+   within ~2%; median per game side now _1 1780-2163 > _2 1241-1379, as it should be.
+   Start with w = clip((elo_mover - 1200) / 1000, 0.1, 1.0)  (Elo >= 2200 -> 1.0, <= 1300 -> 0.1).
+   Compare with a hard filter elo_mover >= 1700. Val/test metrics use moves by Elo >= 2200
    engines only, so "accuracy" means "plays like a strong engine".
 2. Aggregate repeated positions -> natural soft labels. Only 12 openings per year, so the first
    positions after each opening occur in hundreds of games. Group identical positions (board + side
@@ -542,7 +548,7 @@ Data adjustments for stage 1 (ideas reviewed for this stage), by expected gain:
    where the side to move has an immediate five, or must block an opponent's four. Require top-1
    >= 99% there; only if it is lower, oversample such positions in train.
 6. Not applicable in stage 1: epsilon-greedy / random moves (we don't generate these games);
-   soft labels from our own search (too slow for 650k positions; aggregation + smoothing instead).
+   soft labels from our own search (too slow for ~1M positions; aggregation + smoothing instead).
 7. Keep both players' moves (the loser's are strong-engine moves until the end); colors are already
    balanced (Black 51.8%), so no "am I Black" plane for now.
 
@@ -555,7 +561,7 @@ Stage 1 starts with FILTERS=32, BLOCKS=4 (CPU); 6x64 only if 4x32 isn't good eno
 
 Training (config)
 BATCH=256, MAX_EPOCHS=20, LR=1e-3 cosine -> LR_MIN=1e-5, WEIGHT_DECAY=1e-4 (L2), LABEL_SMOOTH=0.05,
-VALUE_WEIGHT c=1.0, ELO_LOW=1200, ELO_HIGH=2000, MIN_WEIGHT=0.1, VALUE_POS_PER_GAME=8,
+VALUE_WEIGHT c=1.0, ELO_LOW=1200, ELO_HIGH=2200, MIN_WEIGHT=0.1, VALUE_POS_PER_GAME=8,
 LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
 - loss = weighted policy cross-entropy + c * value MSE (skipped where z is none) + L2
 - Adam; reshuffle across games every epoch; one random symmetry per sample
@@ -566,19 +572,21 @@ LOSER_LAST_PLIES=4, LOSER_WEIGHT=0.3, EARLY_STOP_PATIENCE=3, SEED=42
 - save the best checkpoint by val policy loss, together with the config used
 
 Evaluation (stage 1 is done when all pass)
-- val on Elo >= 1800 moves: top-1 and top-3 accuracy, value sign accuracy (rough expectation:
+- val on Elo >= 2200 moves (fitted Elo from elo.json): top-1 and top-3 accuracy, value sign accuracy (rough expectation:
   top-1 ~45%, top-3 ~70%, value sign > 70%; revise after the first full run)
 - tactics suite: >= 99%
 - play: raw network (argmax + hard-coded win/block check) beats random-near-stones 100%,
   and wins >= 50% vs. MinMax depth 2, colors swapped, 100 games
 - sanity: an empty board gives a roughly symmetric policy (it was never in the data, see Early game)
 
-Files (stage 1): cnn/ config.py, board.py, psq_to_jsonl.py, dataset.py, model.py, train.py,
+Files (stage 1): cnn/ config.py, board.py, psq_to_jsonl.py, elo.py, dataset.py, model.py, train.py,
 evaluate.py, tests/ (board, psq parsing, Elo join, symmetries, encoding, split leakage)
 
 Milestones (stage 1)
 1. board.py passes the same cases as tests.cpp
-2. converter: 24,514 decisive games, stats match; Elo and opening_len filled for every game
+2. converter: done. data/records/gomocup.jsonl = 24,196 games after dropping 34 illegal + 1,282 duplicates:
+   23,389 decisive (Black 51.6%), 470 ties, 337 no five; 1,036,620 positions after the opening;
+   opening matched for every game; Elo missing only for FIGRID and MONAS
 3. dataset + symmetry tests (transform then undo = original; the label moves with the board)
 4. loss drops on a 10k-position subset (CPU)
 5. full run: val metrics recorded, tactics >= 99%, beats random; Elo-weight vs. hard-filter compared
