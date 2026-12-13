@@ -48,6 +48,13 @@ describe('Game API (HTTP)', () => {
   const move = (body: object) =>
     request(app.getHttpServer()).post('/api/game/move').send(body);
 
+  it('GET /api/health -> 200 {ok: true} (Docker asks this)', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/health')
+      .expect(200);
+    expect((res.body as { ok: boolean }).ok).toBe(true);
+  });
+
   it('create -> 201 with an empty 15x15 board', async () => {
     const res = await create({ humanColor: 'black' }).expect(201);
     expect(res.body).toMatchObject({

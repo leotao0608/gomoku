@@ -1,0 +1,47 @@
+# The whole app with one command (stage 3, milestone 7e). From the gomoku folder:
+#   docker compose up --build -d      build what changed, start everything in the background
+#   docker compose ps                 what's running, and is it healthy?
+#   docker compose logs -f backend    follow one service's log (Ctrl+C stops following, not the app)
+#   docker compose down               stop and remove the containers
+# Then open http://localhost:3000
+#
+#   browser --> frontend (Nuxt, :3000) --/api--> backend (NestJS, :3001) --/move--> ai (FastAPI, :8000)
+#
+# Inside compose the services reach each other by NAME (http://backend:3001, http://ai:8000) on a
+# private network that compose creates. Only the website's port is published to the outside; the AI
+# and the backend can't be reached from outside at all.
+
+services:
+  ai:
+    build:
+      context: .
+      dockerfile: ai_service/Dockerfile
+      target: server
+    image: gomoku-ai
+    # each worker is a separate process with its own copy of the model (~200 MB) and does one search
+    # at a time: more workers = more moves at the same time, if the machine has the CPU cores for it
+    command: ['uvicorn', 'ai_service.app:app', '--host', '0.0.0.0', '--port', '8000', '--workers', '${AI_WORKERS:-1}']
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: gomoku-backend
+    environment:
+      AI_URL: http://ai:8000
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-10000}
+    depends_on:
+      ai:
+        condition: service_healthy # wait until the model is loaded
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: gomoku-frontend
+    environment:
+      NUXT_BACKEND_URL: http://backend:3001
+    ports:
+      - '${PORT:-3000}:3000' # the only way in from outside
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

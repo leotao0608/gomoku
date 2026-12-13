@@ -11,6 +11,7 @@ of a game loses nothing. Answers:
     200  the move, plus how it was found (opening book, forced, or searched: visits and q)
     400  the moves are wrong: off the board, a point played twice, the game is already over, board full
     422  the JSON has the wrong shape (FastAPI checks this by itself, from MoveRequest below)
+    503  busy: the request waited config.MAX_QUEUE_SECONDS for its turn and was dropped unsearched
 
 Run from the gomoku folder (venv active):
     uvicorn ai_service.app:app --port 8000
@@ -74,6 +75,10 @@ def replay(moves: list[tuple[int, int]]) -> Board:
 
 # ---------- the AI ----------
 
+class Busy(Exception):
+    """Too many requests are waiting: this one waited MAX_QUEUE_SECONDS for its turn."""
+
+
 class AI:
     """The model, loaded once per process, and the player that uses it."""
 
@@ -87,12 +92,19 @@ class AI:
         self.lock = threading.Lock()
 
     def choose(self, board: Board, simulations: int) -> MoveResponse:
-        with self.lock:
+        # Wait for our turn, but not forever: after MAX_QUEUE_SECONDS the caller (the backend) is about
+        # to give up anyway, so don't search for nobody. Without this, an overloaded service spends its
+        # time on requests nobody waits for any more, and then every request is late (load test, 7e).
+        if not self.lock.acquire(timeout=config.MAX_QUEUE_SECONDS):
+            raise Busy()
+        try:
             self.search.mcts.simulations = simulations
             t0 = time.perf_counter()
             move = self.player.choose(board)
             seconds = time.perf_counter() - t0
             info = dict(self.player.last)
+        finally:
+            self.lock.release()
         return MoveResponse(move=move, book=bool(info.get("book")), forced=bool(info.get("forced")),
                             q=info.get("q"), visits=info.get("visits"), simulations=simulations,
                             seconds=round(seconds, 3), model=self.info["name"])
@@ -116,7 +128,11 @@ def move(request: MoveRequest, http: Request) -> MoveResponse:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     simulations = min(request.simulations or config.SERVE_SIMULATIONS, config.MAX_SIMULATIONS)
-    return http.app.state.ai.choose(board, simulations)
+    try:
+        return http.app.state.ai.choose(board, simulations)
+    except Busy:
+        raise HTTPException(status_code=503, detail="busy: too many moves waiting, try again in a moment",
+                            headers={"Retry-After": "2"})
 
 
 @app.get("/health")

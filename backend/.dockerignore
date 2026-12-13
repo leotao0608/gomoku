@@ -1,0 +1,8 @@
+# What `docker build` may NOT see from backend/: the image installs its own packages and compiles
+# its own dist/, so the laptop's copies (Windows builds of some packages!) must not get in.
+node_modules
+dist
+coverage
+.env
+.env.*
+*.log

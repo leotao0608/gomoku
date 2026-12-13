@@ -145,3 +145,20 @@ def test_full_board_is_rejected(client):
 ])
 def test_wrong_json_shape(client, body):
     assert client.post("/move", json=body).status_code == 422
+
+
+# ---------- when it's overloaded ----------
+
+def test_busy_request_gives_up_without_searching(client, monkeypatch):
+    """A request that can't get its turn within MAX_QUEUE_SECONDS answers 503 at once (load test, 7e)."""
+    monkeypatch.setattr(config, "MAX_QUEUE_SECONDS", 0.1)
+    ai = client.app.state.ai
+    ai.lock.acquire()                       # pretend another search is running
+    try:
+        r = ask(client, [(7, 7), (6, 6), (8, 8)])
+    finally:
+        ai.lock.release()
+    assert r.status_code == 503
+    assert "busy" in r.json()["detail"]
+    assert r.headers["retry-after"] == "2"
+    assert ask(client, [(7, 7), (6, 6), (8, 8)]).status_code == 200     # free again: works normally

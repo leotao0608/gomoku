@@ -1040,6 +1040,39 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   weak (win-rate button disabled), AI container stopped -> message + stone taken back, phone width
   (375 px) fits.
 - **7e.** docker compose up runs the whole app locally; load test: 10 games at once
+  -- done. `docker compose up --build -d` (compose.yaml in the gomoku folder) starts ai -> backend ->
+  frontend, each only after the one before is healthy; open http://localhost:3000. Only the site's
+  port is published (PORT, default 3000); the AI and the backend are reachable only inside compose,
+  by name (AI_URL=http://ai:8000, NUXT_BACKEND_URL=http://backend:3001). restart: unless-stopped.
+  New: backend/Dockerfile and frontend/Dockerfile (node:24-slim; build stage, test stage
+  `--target test`, small server stage as user `node`, HEALTHCHECK), a .dockerignore each, backend
+  GET /api/health (replaces the template's "Hello World"). The site's /api proxy moved from
+  nuxt.config routeRules (address fixed at BUILD time) to frontend/server/api/[...path].ts, which
+  reads NUXT_BACKEND_URL when the site STARTS: one image works on the laptop and on the server.
+  Images: frontend 334 MB, backend 390 MB, ai 1.52 GB. Builds: backend 75 s, frontend 19 s.
+  Memory while playing: frontend 44 MB, backend 61 MB, ai 195 MB per worker.
+  All tests also pass inside the images (backend 48 + 17, frontend 20 + typecheck, ai 29).
+  Load test (tools/load_test.mjs: N games at the same time through the site's /api; laptop, Docker
+  VM with 16 CPUs; 400 simulations):
+
+  | games at once | AI workers | wait per AI move: average / slowest | AI moves/s | errors |
+  |---|---|---|---|---|
+  | 1 | 1 | 0.24 s / 0.63 s | 3.9 | 0 |
+  | 10 | 1 | 2.95 s / 6.19 s | 3.3 | 0 |
+  | 10 | 2 | 1.30 s / 3.28 s | 6.0 | 0 |
+  | 10 | 4 | 0.83 s / 2.84 s | 8.7 | 0 |
+  | 20 | 1 | collapsed: 765 x 503, 35 moves in 396 s | 0.1 | 765 |
+  | 20 | 1 (after the fix) | 4.85 s / 9.12 s, all 20 games finished | 2.2 | 32 x 503 (retried) |
+
+  The collapse: requests wait for the one search lock; after 10 s the backend gives up, but the AI
+  still searched for those dead requests later, so every request came too late. Fix in
+  ai_service/app.py: wait for the lock at most config.MAX_QUEUE_SECONDS = 8 s (below the backend's
+  10 s), else answer 503 "busy" (Retry-After: 2) without searching. Tested (test_app.py) and checked
+  that the new lock call costs nothing (10 threads x 50 jobs: 2.51 s either way). The load test now
+  waits 2 s after a 503 before trying again, like a person.
+  Lessons for 7f: one worker serves about 2-4 AI moves/s; waits grow with players at once. More
+  workers help only up to the number of CPU cores (each ~200 MB). Laptop numbers vary by ~30% with
+  other load (2.1-3.3 moves/s for the same 10 games): measure on the real server before choosing.
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
 - **7g.** CI: tests run on every push

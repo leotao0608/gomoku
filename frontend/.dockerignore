@@ -1,0 +1,11 @@
+# What `docker build` may NOT see from frontend/: the image installs and builds everything itself.
+node_modules
+.nuxt
+.output
+.data
+.nitro
+.cache
+dist
+.env
+.env.*
+*.log
