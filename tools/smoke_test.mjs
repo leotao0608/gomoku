@@ -34,24 +34,24 @@ async function main() {
   const health = await call('GET', '/api/health');
   check(health.status === 200 && health.json?.ok === true, 'site -> backend (/api/health)', health.text);
 
-  // strong AI: you play Black, the AI (network + MCTS in the AI service) answers
-  const strong = await call('POST', '/api/game/create', { humanColor: 'black', opponent: 'strong' });
-  check(strong.status === 201, 'create a game vs the strong AI', strong.text);
-  let move = await call('POST', '/api/game/move', { gameId: strong.json.gameId, row: 7, col: 7 });
+  // medium AI: you play Black, the AI (network + MCTS in the AI service) answers
+  const medium = await call('POST', '/api/game/create', { humanColor: 'black', opponent: 'medium' });
+  check(medium.status === 201, 'create a game vs the medium AI', medium.text);
+  let move = await call('POST', '/api/game/move', { gameId: medium.json.gameId, row: 7, col: 7 });
   check(move.status === 200 && move.json.moves.length === 2, 'backend -> AI service: book move', move.text);
-  move = await call('POST', '/api/game/move', { gameId: strong.json.gameId, row: 7, col: 8 });
+  move = await call('POST', '/api/game/move', { gameId: medium.json.gameId, row: 7, col: 8 });
   check(
     move.status === 200 && typeof move.json.aiMove?.q === 'number',
     'backend -> AI service: a searched move with a win estimate',
     move.text,
   );
 
-  // weak AI: you play White, the backend's MinMax opens
-  const weak = await call('POST', '/api/game/create', { humanColor: 'white', opponent: 'weak' });
-  check(weak.status === 201 && weak.json.moves.length === 1, 'the weak AI opens as Black', weak.text);
+  // easy AI: you play White, the backend's MinMax opens
+  const weak = await call('POST', '/api/game/create', { humanColor: 'white', opponent: 'easy' });
+  check(weak.status === 201 && weak.json.moves.length === 1, 'the easy AI opens as Black', weak.text);
 
   // errors are clean: no stack traces
-  const bad = await call('POST', '/api/game/move', { gameId: strong.json.gameId, row: 99, col: 7 });
+  const bad = await call('POST', '/api/game/move', { gameId: medium.json.gameId, row: 99, col: 7 });
   check(bad.status === 400 && !bad.text.includes('at '), 'a bad move -> 400 without internals', bad.text);
 
   console.log('smoke test passed');

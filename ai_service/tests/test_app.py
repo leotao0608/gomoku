@@ -91,6 +91,16 @@ def test_same_move_as_play_py(client, moves):
 def test_win_in_one_is_played(client):
     r = ask(client, BLACK_FOUR + [(14, 14)]).json()      # Black to move, five at (7, 2) or (7, 7)
     assert r["forced"] is True and r["move"] in ([7, 2], [7, 7])
+    assert r["q"] == 1.0                                  # it just won
+
+
+def test_book_and_forced_moves_still_give_an_estimate(client):
+    # no search there, so the network is asked once about the position after the move
+    book = ask(client, [(7, 7)]).json()
+    block = ask(client, [(7, 3), (7, 2), (7, 4), (0, 0), (7, 5), (0, 2), (7, 6)]).json()
+    for r in (book, block):
+        assert r["q"] is not None and -1 <= r["q"] <= 1
+    assert block["forced"] is True
 
 
 def test_only_block_is_played(client):

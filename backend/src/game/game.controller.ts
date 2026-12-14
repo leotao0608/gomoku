@@ -16,7 +16,7 @@ import type { GameView } from './game.service';
 
 /**
  * The game API (all under /api, see src/setup.ts):
- *   POST /api/game/create  {humanColor: "black" | "white", opponent?: "strong" | "weak"}  -> 201 GameView
+ *   POST /api/game/create  {humanColor: "black" | "white", opponent?: "easy" | "medium" | "hard"}  -> 201 GameView
  *   POST /api/game/move    {gameId, row, col}                                            -> 200 GameView
  *   GET  /api/game/:id                                                                   -> 200 GameView
  * Errors are normal HTTP errors {statusCode, message, error}, never stack traces:
@@ -31,7 +31,7 @@ export class GameController {
   @Post('create')
   @Throttle({ default: { limit: CREATE_PER_MINUTE, ttl: MINUTE_MS } })
   create(@Body() dto: CreateGameDto): Promise<GameView> {
-    return this.games.create(dto.humanColor, dto.opponent ?? 'strong');
+    return this.games.create(dto.humanColor, dto.opponent ?? 'medium');
   }
 
   @Post('move')

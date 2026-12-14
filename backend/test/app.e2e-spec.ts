@@ -61,7 +61,7 @@ describe('Game API (HTTP)', () => {
     expect(res.body).toMatchObject({
       status: 'playing',
       toMove: 'black',
-      opponent: 'strong',
+      opponent: 'medium',
       moves: [],
     });
     expect(view(res).board).toHaveLength(15);
@@ -94,7 +94,7 @@ describe('Game API (HTTP)', () => {
   it.each([
     ['no color', {}],
     ['unknown color', { humanColor: 'red' }],
-    ['unknown opponent', { humanColor: 'black', opponent: 'medium' }],
+    ['unknown opponent', { humanColor: 'black', opponent: 'expert' }],
     ['an extra field', { humanColor: 'black', cheat: true }],
   ])('create with %s -> 400', async (_, body) => {
     await create(body).expect(400);
@@ -148,8 +148,8 @@ describe('Game API (HTTP)', () => {
     expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
   });
 
-  it('the weak opponent (real TypeScript MinMax) answers through the API too', async () => {
-    const res = await create({ humanColor: 'white', opponent: 'weak' }).expect(
+  it('the easy opponent (real TypeScript MinMax) answers through the API too', async () => {
+    const res = await create({ humanColor: 'white', opponent: 'easy' }).expect(
       201,
     );
     expect(view(res).moves).toEqual([[7, 7]]); // its opening book: the center

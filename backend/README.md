@@ -1,8 +1,8 @@
 # backend (NestJS)
 
 The game server: keeps the games (in memory), checks the moves, and asks an AI for its answer:
-the strong AI over HTTP (`../ai_service`, network + MCTS) or the weak one inside this server
-(`src/opponents/minmax.ts`).
+Medium and Hard over HTTP (`../ai_service`, network + MCTS; 400 and 1600 simulations per move) or
+Easy inside this server (`src/opponents/minmax.ts`).
 
 API (all under `/api`): `POST /game/create`, `POST /game/move`, `GET /game/:id`, `GET /health`;
 see `src/game/game.controller.ts`.

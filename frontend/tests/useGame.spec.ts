@@ -2,8 +2,8 @@
  * Tests for the page's logic (app/composables/useGame.ts), with a fake backend and a fake localStorage.
  * Run: npm test
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { lineThrough, pointName, STORAGE_KEY, useGame } from '../app/composables/useGame';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lineThrough, pointName, SLOW_MS, STORAGE_KEY, useGame } from '../app/composables/useGame';
 import type { AiMove, Color, GameView, Move, OpponentKind } from '../app/composables/useGame';
 
 const ID = '3f2b8c1e-0000-4000-8000-000000000001';
@@ -16,7 +16,7 @@ function view(moves: Move[], extra: Partial<GameView> = {}): GameView {
     gameId: ID,
     humanColor: 'black',
     aiColor: 'white',
-    opponent: 'strong',
+    opponent: 'medium',
     moves,
     board,
     status: 'playing',
@@ -70,7 +70,7 @@ describe('useGame', () => {
     g = useGame({ fetch: server.fetch, storage });
   });
 
-  async function start(color: Color = 'black', opponent: OpponentKind = 'strong', game = view([])) {
+  async function start(color: Color = 'black', opponent: OpponentKind = 'medium', game = view([])) {
     server.answers.push([201, game]);
     await g.newGame(color, opponent);
   }
@@ -78,11 +78,11 @@ describe('useGame', () => {
   // ---------- starting ----------
 
   it('new game: sends the color and opponent, shows the empty board, saves the id', async () => {
-    await start('black', 'weak', view([], { opponent: 'weak' }));
+    await start('black', 'easy', view([], { opponent: 'easy' }));
     expect(server.requests[0]).toEqual({
       method: 'POST',
       url: '/api/game/create',
-      body: { humanColor: 'black', opponent: 'weak' },
+      body: { humanColor: 'black', opponent: 'easy' },
     });
     expect(g.state.game?.gameId).toBe(ID);
     expect(g.myTurn.value).toBe(true);
@@ -91,7 +91,7 @@ describe('useGame', () => {
 
   it('as White: the AI has already moved, and its move is shown as the last one', async () => {
     const game = view([[7, 7]], { humanColor: 'white', aiColor: 'black', aiMove: ai([7, 7], { book: true }) });
-    await start('white', 'strong', game);
+    await start('white', 'medium', game);
     expect(g.myTurn.value).toBe(true);
     expect(g.lastMove.value).toEqual([7, 7]);
     expect(g.state.lastAi?.book).toBe(true);
@@ -99,9 +99,57 @@ describe('useGame', () => {
 
   it('starting fails (AI down) -> a message, still on the start screen', async () => {
     server.answers.push(err(503, 'The AI is unavailable right now.'));
-    await g.newGame('white', 'strong');
+    await g.newGame('white', 'medium');
     expect(g.state.game).toBeNull();
     expect(g.state.error).toBe('The AI is unavailable right now.');
+  });
+
+  it('moves: the stones in the order played, your pending one last (for the move numbers)', async () => {
+    await start('black', 'medium', view([[7, 7], [6, 6]]));
+    let answer!: (a: [number, unknown]) => void;
+    server.answers.push(new Promise((resolve) => (answer = resolve)));
+    const moving = g.play(8, 8);
+    expect(g.moves.value).toEqual([[7, 7], [6, 6], [8, 8]]);
+    answer([201, view([[7, 7], [6, 6], [8, 8], [5, 5]], { aiMove: ai([5, 5]) })]);
+    await moving;
+    expect(g.moves.value).toEqual([[7, 7], [6, 6], [8, 8], [5, 5]]);
+  });
+
+  // ---------- after a game ----------
+
+  it('play again: the same color and opponent; switch colors: the other color', async () => {
+    await start('black', 'hard', view([], { opponent: 'hard', status: 'white_won', toMove: null }));
+    server.answers.push([201, view([], { opponent: 'hard' })]);
+    await g.playAgain(false);
+    expect(server.requests[1].body).toEqual({ humanColor: 'black', opponent: 'hard' });
+
+    const asWhite = view([[7, 7]], { humanColor: 'white', aiColor: 'black', opponent: 'hard' });
+    server.answers.push([201, asWhite]);
+    await g.playAgain(true);
+    expect(server.requests[2].body).toEqual({ humanColor: 'white', opponent: 'hard' });
+    expect(g.state.game?.humanColor).toBe('white');
+  });
+
+  // ---------- "AI is thinking" ----------
+
+  describe('slow', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('only shows after SLOW_MS, and goes away with the answer', async () => {
+      await start();
+      let answer!: (a: [number, unknown]) => void;
+      server.answers.push(new Promise((resolve) => (answer = resolve)));
+      const moving = g.play(7, 7);
+      expect(g.state.thinking).toBe(true);
+      expect(g.state.slow).toBe(false); // a fast answer never dims the board
+      vi.advanceTimersByTime(SLOW_MS);
+      expect(g.state.slow).toBe(true);
+      answer([201, view([[7, 7], [6, 6]], { aiMove: ai([6, 6]) })]);
+      await moving;
+      expect(g.state.thinking).toBe(false);
+      expect(g.state.slow).toBe(false);
+    });
   });
 
   // ---------- playing ----------
@@ -126,7 +174,7 @@ describe('useGame', () => {
   });
 
   it('moves that are not allowed are not even sent', async () => {
-    await start('black', 'strong', view([[7, 7], [6, 6]]));
+    await start('black', 'medium', view([[7, 7], [6, 6]]));
     await g.play(7, 7); // taken
     await g.play(15, 0); // off the board
     expect(server.requests).toHaveLength(1); // only the create
@@ -192,11 +240,11 @@ describe('useGame', () => {
   });
 
   it('when the game is over the win rate is the result: 100 %, 0 % or 50 %', async () => {
-    await start('black', 'strong', view([], { status: 'black_won' }));
+    await start('black', 'medium', view([], { status: 'black_won' }));
     expect(g.humanWinRate.value).toBe(1);
-    await start('white', 'strong', view([], { humanColor: 'white', status: 'black_won' }));
+    await start('white', 'medium', view([], { humanColor: 'white', status: 'black_won' }));
     expect(g.humanWinRate.value).toBe(0);
-    await start('black', 'strong', view([], { status: 'tie' }));
+    await start('black', 'medium', view([], { status: 'tie' }));
     expect(g.humanWinRate.value).toBe(0.5);
   });
 
@@ -204,7 +252,7 @@ describe('useGame', () => {
 
   it('the winning five is found for highlighting, and no more moves are possible', async () => {
     const moves: Move[] = [[7, 3], [0, 0], [7, 4], [0, 2], [7, 5], [0, 4], [7, 6], [0, 6], [7, 7]];
-    await start('black', 'strong', view(moves, { status: 'black_won', toMove: null }));
+    await start('black', 'medium', view(moves, { status: 'black_won', toMove: null }));
     expect(g.winningLine.value).toHaveLength(5);
     expect(g.winningLine.value).toContainEqual([7, 3]);
     expect(g.myTurn.value).toBe(false);

@@ -12,7 +12,8 @@ import { computed, reactive } from 'vue';
 
 export const SIZE = 15;
 export type Color = 'black' | 'white';
-export type OpponentKind = 'strong' | 'weak';
+/** easy: MinMax in the backend; medium / hard: network + MCTS, 400 / 1600 simulations per move */
+export type OpponentKind = 'easy' | 'medium' | 'hard';
 export type Status = 'playing' | 'black_won' | 'white_won' | 'tie';
 export type Move = [row: number, col: number];
 
@@ -20,7 +21,7 @@ export interface AiMove {
   move: Move;
   book?: boolean;
   forced?: boolean;
-  q?: number | null; // strong AI only: its expected result after the move, -1 (lost) .. +1 (won)
+  q?: number | null; // medium / hard only: its expected result after the move, -1 (lost) .. +1 (won)
   seconds?: number;
 }
 
@@ -61,16 +62,32 @@ class ApiError extends Error {
   }
 }
 
+/** "AI is thinking" shows after this long (ms) */
+export const SLOW_MS = 250;
+
 export function useGame(deps: Deps) {
   const state = reactive({
     game: null as GameView | null,
     lastAi: null as AiMove | null, // the AI's most recent answer (for "AI played H8, book move")
-    q: null as number | null, // the last q the strong AI gave (book and forced moves give none)
+    q: null as number | null, // the last q the network AI gave (after every move of medium / hard)
     pending: null as Move | null, // your stone, shown before the server has answered
     thinking: false, // waiting for the server (and the AI)
+    slow: false, // thinking for longer than SLOW_MS: the page shows it (animated dots)
     loading: true, // looking for a saved game after a page load
     error: null as string | null,
   });
+
+  // ---------- waiting ----------
+
+  // Only show "thinking" when it lasts: the easy AI answers in a few ms, and dots that appear and
+  // vanish on every move would flicker.
+  let slowTimer: ReturnType<typeof setTimeout> | undefined;
+  function setThinking(on: boolean): void {
+    state.thinking = on;
+    clearTimeout(slowTimer);
+    state.slow = false;
+    if (on) slowTimer = setTimeout(() => (state.slow = true), SLOW_MS);
+  }
 
   // ---------- talking to the backend ----------
 
@@ -153,7 +170,7 @@ export function useGame(deps: Deps) {
 
   async function newGame(humanColor: Color, opponent: OpponentKind): Promise<void> {
     if (state.thinking) return;
-    state.thinking = true;
+    setThinking(true);
     state.error = null;
     state.q = null;
     state.lastAi = null;
@@ -162,7 +179,7 @@ export function useGame(deps: Deps) {
     } catch (e) {
       state.error = errorText(e);
     } finally {
-      state.thinking = false;
+      setThinking(false);
     }
   }
 
@@ -172,7 +189,7 @@ export function useGame(deps: Deps) {
     const game = state.game!;
     state.error = null;
     state.pending = [row, col]; // optimistic: your stone shows at once
-    state.thinking = true;
+    setThinking(true);
     try {
       show(await call('POST', 'move', { gameId: game.gameId, row, col }));
     } catch (e) {
@@ -181,8 +198,15 @@ export function useGame(deps: Deps) {
       state.error = errorText(e); // 503: the server took the move back, and so do we
     } finally {
       state.pending = null;
-      state.thinking = false;
+      setThinking(false);
     }
+  }
+
+  /** After a game: a new one against the same opponent, with the same color or (swap) the other one. */
+  async function playAgain(swap: boolean): Promise<void> {
+    const g = state.game;
+    if (!g) return;
+    await newGame(swap ? g.aiColor : g.humanColor, g.opponent);
   }
 
   /** Back to the start screen (the game stays on the server until it expires). */
@@ -209,6 +233,12 @@ export function useGame(deps: Deps) {
     return grid;
   });
 
+  /** Every stone in the order played, your pending one included (for the move numbers). */
+  const moves = computed<Move[]>(() => {
+    const played = state.game?.moves ?? [];
+    return state.pending ? [...played, state.pending] : played;
+  });
+
   const lastMove = computed<Move | null>(() => {
     if (state.pending) return state.pending;
     const moves = state.game?.moves ?? [];
@@ -226,9 +256,9 @@ export function useGame(deps: Deps) {
   });
 
   /**
-   * Your chances, 0..1, from the strong AI's last estimate q (its expected result, -1..+1):
+   * Your chances, 0..1, from the network AI's last estimate q (its expected result, -1..+1):
    * the AI's chances are (q + 1) / 2, yours are 1 minus that = (1 - q) / 2. A draw counts as half a win.
-   * null: no estimate yet (the weak AI never gives one; book and forced moves give none either).
+   * null: no estimate yet (the easy AI never gives one; book and forced moves give none either).
    */
   const humanWinRate = computed<number | null>(() => {
     const g = state.game;
@@ -238,7 +268,21 @@ export function useGame(deps: Deps) {
     return state.q === null ? null : (1 - state.q) / 2;
   });
 
-  return { state, myTurn, board, lastMove, winningLine, humanWinRate, canPlay, resume, newGame, play, leave };
+  return {
+    state,
+    myTurn,
+    board,
+    moves,
+    lastMove,
+    winningLine,
+    humanWinRate,
+    canPlay,
+    resume,
+    newGame,
+    playAgain,
+    play,
+    leave,
+  };
 }
 
 // ---------- small helpers, exported for the components and tests ----------

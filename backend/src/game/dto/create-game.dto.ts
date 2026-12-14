@@ -8,6 +8,6 @@ export class CreateGameDto {
   humanColor!: Color;
 
   @IsOptional()
-  @IsIn(['strong', 'weak'])
-  opponent?: OpponentKind; // default: strong (the network + MCTS)
+  @IsIn(['easy', 'medium', 'hard'])
+  opponent?: OpponentKind; // default: medium (the network + MCTS, 400 simulations)
 }

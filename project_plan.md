@@ -1138,13 +1138,31 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
      app.vue header + footer (name + GitHub link; tagline and tech list dropped). Checked in the
      browser: desktop hover, keyboard, a 375 px phone (popup moved back on screen, tap outside
      closes), (i) doesn't select its card, Play works.
+     -- three levels (2026-12-13): Easy (MinMax depth 2 in the backend), Medium (network + MCTS,
+     400 simulations), Hard (the same, 1600 simulations = the AI service's maximum). API values
+     "easy" | "medium" | "hard" (were "weak" | "strong"); the backend's AI timeout 10 s -> 30 s,
+     because Hard thinks ~4x longer (laptop Docker, 1 CPU: 400 simulations ~0.6-0.7 s per move).
   2. In the game: tooltips on the win rate (= 1 - the AI's value estimate after its search; a draw
      counts as half), on "opening book" / "forced" tags and the AI's time; a clear "AI is thinking"
      state (board dimmed, small animation); an end-of-game card (result, number of moves, play
      again / switch colors, replay).
+     -- done (2026-12-13): the "opening book" / "forced" tags are gone; tooltips on the AI's time
+     and the win rate; the AI service now also gives q after book and forced moves (one network
+     call on the position after the move, ~ms; q = 1 if the move made five), so the win rate is
+     always about the board now; "AI is thinking..." with blinking dots, only after 250 ms (Easy
+     answers in ms and would flicker; a dimmed board was tried and dropped: it looked bad); end-of-game card (number of moves, Play again, Switch
+     colors, New game). Replay moved to step 4 (it's the same thing as the clickable move list).
   3. Stones with depth and a small placing animation; optional move numbers; stone sound + mute.
+     -- done (2026-12-13): stones lit from the top left (gradient + inner and outer shadow); a
+     new stone is "tapped" down (0.16 s, off with reduced motion); move numbers on the stones (the
+     last one in red) and "Move N: AI played ..." in the panel; a stone sound made with the Web
+     Audio API (noise click + low thump, no sound file). "Move numbers" and "Sound" are on/off
+     switches (ToggleSwitch.vue, role="switch") in a settings menu behind a gear at the top right
+     (SettingsMenu.vue); remembered in localStorage ("gomoku.prefs", composables/usePrefs.ts).
   4. Move list (click a move to look at that position) and a win-rate bar / curve over the game,
      kept in page memory.
+     -- postponed (2026-12-13): do it together with the database (saved games), so the move list
+     and the win-rate history come from the stored game instead of page memory.
   5. Phones: tap once to preview, again to place; keyboard play; dark mode; favicon + Open Graph
      tags (link previews); local win/loss counts in localStorage.
   Later, with backend changes: undo, a hint move.

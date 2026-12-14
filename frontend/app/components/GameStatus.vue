@@ -4,40 +4,60 @@
       You: <b>{{ game.humanColor }}</b> · AI: <b>{{ game.aiColor }}</b> ({{ game.opponent }})
     </p>
 
-    <p class="headline" :class="resultClass" role="status">{{ headline }}</p>
+    <p class="headline" :class="resultClass" role="status">
+      {{ headline }}<span v-if="slow && game.status === 'playing'" class="dots" aria-hidden="true"
+        ><span>.</span><span>.</span><span>.</span></span
+      >
+    </p>
 
-    <p v-if="lastAi" class="muted">
-      AI played <b>{{ pointName(lastAi.move) }}</b>
-      <span v-if="lastAi.book" class="tag">opening book</span>
-      <span v-else-if="lastAi.forced" class="tag">forced</span>
-      <span v-if="lastAi.seconds" class="muted"> · {{ lastAi.seconds.toFixed(2) }} s</span>
+    <p v-if="lastAi" class="muted line">
+      <span v-if="aiMoveNumber">Move {{ aiMoveNumber }}:</span> AI played <b>{{ pointName(lastAi.move) }}</b>
+      <template v-if="lastAi.seconds">
+        · {{ lastAi.seconds.toFixed(2) }} s
+        <InfoTip label="About the AI's time">
+          How long the AI thought about this move on the server. Waiting in line and the trip over the internet
+          are not included.
+        </InfoTip>
+      </template>
     </p>
 
     <!-- the win rate: hidden until you ask for it -->
     <div class="winrate">
-      <button type="button" :disabled="game.opponent !== 'strong'" @click="showWinRate = !showWinRate">
+      <button type="button" :disabled="game.opponent === 'easy'" @click="showWinRate = !showWinRate">
         {{ showWinRate ? 'Hide win rate' : 'Show win rate' }}
       </button>
-      <p v-if="game.opponent !== 'strong'" class="muted small">Only the strong AI estimates the win rate.</p>
+      <p v-if="game.opponent === 'easy'" class="muted small">The AI in easy mode doesn't estimate the win rate.</p>
       <template v-else-if="showWinRate">
         <template v-if="winRate !== null">
-          <p class="small">
+          <p class="small line">
             Your win rate: <b>{{ Math.round(winRate * 100) }}%</b>
+            <InfoTip label="About the win rate">
+              <span class="para">
+                Winning rate AI estimates: -1 to 1
+              </span>
+              <span>Your winning rate = (1 − AI winning rate) / 2</span>
+            </InfoTip>
           </p>
           <div class="bar" :aria-label="`your win rate ${Math.round(winRate * 100)} percent`">
             <div class="you" :style="{ width: `${winRate * 100}%` }" />
           </div>
-          <p class="muted small">
-            1 minus the AI's own estimate after its last searched move (a draw counts as half).
-          </p>
         </template>
-        <p v-else class="muted small">No estimate yet: the AI gives one after its first searched move.</p>
+        <p v-else class="muted small">No estimate yet: the AI gives one after its first move.</p>
       </template>
     </div>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <button type="button" class="new" :disabled="thinking" @click="emit('leave')">New game</button>
+    <!-- game over: the result stays in the headline above, the board keeps the winning five visible -->
+    <div v-if="game.status !== 'playing'" class="end">
+      <p class="muted">Game over after {{ game.moves.length }} moves.</p>
+      <div class="buttons">
+        <button type="button" class="new" :disabled="thinking" @click="emit('again', false)">Play again</button>
+        <button type="button" :disabled="thinking" @click="emit('again', true)">Switch colors</button>
+        <button type="button" :disabled="thinking" @click="emit('leave')">New game</button>
+      </div>
+    </div>
+    <button v-else type="button" class="new" :disabled="thinking" @click="emit('leave')">New game</button>
   </aside>
 </template>
 
@@ -49,20 +69,29 @@ import type { AiMove, GameView } from '../composables/useGame';
 const props = defineProps<{
   game: GameView;
   thinking: boolean;
+  slow: boolean; // thinking for a noticeable time (shows the animated dots)
   lastAi: AiMove | null;
   winRate: number | null; // yours, 0..1
   error: string | null;
 }>();
-const emit = defineEmits<{ leave: [] }>();
+// again: a new game with the same opponent; swap = with the other color
+const emit = defineEmits<{ leave: []; again: [swap: boolean] }>();
 
 const showWinRate = ref(false);
+
+/** The AI's last move as a move number (1 = Black's first move); 0 if it isn't on the board. */
+const aiMoveNumber = computed(() => {
+  const m = props.lastAi?.move;
+  if (!m) return 0;
+  return props.game.moves.findIndex(([r, c]) => r === m[0] && c === m[1]) + 1;
+});
 
 const headline = computed(() => {
   const g = props.game;
   if (g.status === 'tie') return 'Draw: the board is full.';
   if (g.status !== 'playing') return g.status === `${g.humanColor}_won` ? 'You won! 🎉' : 'The AI won.';
-  if (props.thinking) return g.toMove === g.humanColor ? 'Sending your move…' : 'AI is thinking…';
-  return g.toMove === g.humanColor ? 'Your turn.' : 'AI is thinking…';
+  if (props.thinking || g.toMove !== g.humanColor) return 'AI is thinking';
+  return 'Your turn.';
 });
 
 const resultClass = computed(() => {
@@ -99,12 +128,52 @@ p {
 .small {
   font-size: 0.85rem;
 }
-.tag {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #e8e2d4;
-  font-size: 0.8rem;
+/* a line with an (i) in it: keep the icon on the text's middle */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+/* "AI is thinking..." : three dots that light up one after another */
+.dots span {
+  animation: blink 1.2s infinite;
+}
+.dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+/* people who asked their system for less motion get still dots */
+@media (prefers-reduced-motion: reduce) {
+  .dots span {
+    animation: none;
+  }
+}
+.end {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #ddd;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .winrate {
   display: flex;

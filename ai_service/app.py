@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from cnn import config
 from cnn.board import SIZE, Board
 from cnn.export_model import load_exported
-from cnn.mcts_nn import NetMCTSPlayer
+from cnn.mcts_nn import NetMCTSPlayer, copy_board
 from cnn.play import BookPlayer
 
 
@@ -48,7 +48,8 @@ class MoveResponse(BaseModel):
     move: tuple[int, int] = Field(description="[row, col] of the AI's move")
     book: bool = Field(description="taken from the opening book (the first two moves of a game)")
     forced: bool = Field(description="win now or the only block: found in code, no search")
-    q: float | None = Field(description="the AI's expected result after this move, -1 (lost) .. +1 (won)")
+    q: float | None = Field(description="the AI's expected result after this move, -1 (lost) .. +1 (won); "
+                                       "from the search, or one network call for book and forced moves")
     visits: int | None = Field(description="how many simulations went through this move")
     simulations: int = Field(description="simulations used (after the cap)")
     seconds: float
@@ -103,11 +104,28 @@ class AI:
             move = self.player.choose(board)
             seconds = time.perf_counter() - t0
             info = dict(self.player.last)
+            if info.get("q") is None:       # a book or forced move: no search, so no estimate yet
+                info["q"] = self.estimate_after(board, move)
         finally:
             self.lock.release()
         return MoveResponse(move=move, book=bool(info.get("book")), forced=bool(info.get("forced")),
                             q=info.get("q"), visits=info.get("visits"), simulations=simulations,
                             seconds=round(seconds, 3), model=self.info["name"])
+
+    def estimate_after(self, board: Board, move: tuple[int, int]) -> float:
+        """
+        The AI's expected result after `move` (-1..+1) from ONE network call, no search (a few ms).
+        For book and forced moves, so the win rate shown is about the position on the board now, not the
+        one before. (Searched moves get q from the search instead, which is more accurate.)
+        """
+        after = copy_board(board)
+        after.play(move)
+        if after.check_win(move):
+            return 1.0                      # the AI just made five
+        if after.is_full():
+            return 0.0                      # a draw
+        _, value = self.search.mcts.evaluate(after)     # value for the side to move = the AI's opponent
+        return round(-value, 4)
 
 
 @asynccontextmanager

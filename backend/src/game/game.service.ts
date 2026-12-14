@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiClient } from '../ai/ai.client';
+import { SIMULATIONS } from '../opponents/opponent';
 import type { AiMove, Opponent, OpponentKind } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import {
@@ -57,14 +58,14 @@ export class GameService {
 
   // Dependency injection: NestJS creates the opponents and passes them in. Tests pass fakes instead.
   constructor(
-    private readonly strong: AiClient,
-    private readonly weak: WeakOpponent,
+    private readonly ai: AiClient, // medium and hard (the AI service)
+    private readonly weak: WeakOpponent, // easy
   ) {}
 
   /** A new game. If the human plays White, the AI (Black) makes its first move right away. */
   async create(
     humanColor: Color,
-    opponent: OpponentKind = 'strong',
+    opponent: OpponentKind = 'medium',
   ): Promise<GameView> {
     this.forgetOldGames();
     if (this.games.size >= MAX_GAMES) {
@@ -148,7 +149,10 @@ export class GameService {
   }
 
   private opponentOf(game: Game): Opponent {
-    return game.opponent === 'strong' ? this.strong : this.weak;
+    if (game.opponent === 'easy') return this.weak;
+    // medium and hard: the same AI service, only the number of simulations differs
+    const simulations = SIMULATIONS[game.opponent];
+    return { chooseMove: (moves) => this.ai.chooseMove(moves, simulations) };
   }
 
   /** Ask the AI for a move, check it (never trust another program blindly), play it. */

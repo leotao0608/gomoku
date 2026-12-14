@@ -1,8 +1,8 @@
 // Load test (stage 3, milestone 7e): N games played AT THE SAME TIME against the running app, through
 // the website's /api like a browser would. Reports how long players wait for the AI's answers.
 //
-//   node tools/load_test.mjs                       10 games vs the strong AI on http://127.0.0.1:3000
-//   node tools/load_test.mjs --games 20 --site http://127.0.0.1:3080 --opponent weak
+//   node tools/load_test.mjs                       10 games vs the medium AI on http://127.0.0.1:3000
+//   node tools/load_test.mjs --games 20 --site http://127.0.0.1:3080 --opponent easy
 //
 // Each "player" is simple: a random empty point next to its own stones (each game has its own random
 // sequence, so the games differ). Needs Node 18+ (built-in fetch). Changes nothing except creating
@@ -13,7 +13,7 @@ const args = Object.fromEntries(
 );
 const GAMES = Number(args.games ?? 10);
 const SITE = args.site ?? 'http://127.0.0.1:3000';
-const OPPONENT = args.opponent ?? 'strong';
+const OPPONENT = args.opponent ?? 'medium';
 const MAX_MOVES = Number(args['max-moves'] ?? 40); // your moves per game at most
 
 /** A small seeded random generator, so a run can be repeated exactly. */

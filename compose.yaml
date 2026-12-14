@@ -28,7 +28,7 @@ services:
     image: gomoku-backend
     environment:
       AI_URL: http://ai:8000
-      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-10000}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
     depends_on:
       ai:
         condition: service_healthy # wait until the model is loaded

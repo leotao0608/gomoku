@@ -18,8 +18,7 @@
           </label>
           <InfoTip label="About playing Black">
             <span class="para">
-              Black always moves first, and that's an advantage: in the ~24,000 tournament games the AI learned
-              from, Black won about 52%.
+              Black moves first.
             </span>
             <span class="para">Freestyle rules: five or more in a row wins, no forbidden moves.</span>
           </InfoTip>
@@ -32,7 +31,7 @@
             <span class="sub">The AI moves first</span>
           </label>
           <InfoTip label="About playing White">
-            The AI opens in the center and you answer: harder, because you start one stone behind.
+            White moves after black.
           </InfoTip>
         </div>
       </div>
@@ -40,40 +39,50 @@
 
     <fieldset>
       <legend>Opponent</legend>
-      <div class="cards">
+      <div class="cards three">
         <div class="choice">
-          <input id="opp-strong" v-model="opponent" class="sr-only" type="radio" name="opponent" value="strong" />
-          <label for="opp-strong" class="card">
+          <input id="opp-hard" v-model="opponent" class="sr-only" type="radio" name="opponent" value="hard" />
+          <label for="opp-hard" class="card">
             <span class="level" aria-hidden="true">●●●</span>
             <span class="sr-only">Difficulty 3 of 3.</span>
-            <span class="title">Strong</span>
-            <span class="sub">Neural network + search</span>
+            <span class="title">Hard</span>
+            <span class="sub">Neural network + longer search</span>
           </label>
-          <InfoTip label="About the strong AI">
-            <span class="para"><b>A neural network + tree search</b>: the search idea behind AlphaZero, small.</span>
-            <span class="para">
-              The network (a ResNet, 4 blocks × 32 filters) learned from ~1 million positions of strong
-              engines' tournament games (Gomocup), trained on a laptop CPU in 4.7 hours. It guesses the good
-              moves and who is winning.
-            </span>
-            <span class="para">The search then follows 400 lines ahead per move (~0.5 s), guided by those guesses.</span>
-            <span class="para"><b>Result:</b> 68 wins, 4 losses against a MinMax search 6 moves deep.</span>
+          <InfoTip label="About the hard AI">
+            <span class="para"><b>The same neural network + Monte Carlo Tree search</b>:</span>
+            <span class="para">The same network as Medium, but it thinks 4 times longer.</span>
+            <span class="para">The search covers 1600 simulations per move. (Longer thinking time.)</span>
           </InfoTip>
         </div>
         <div class="choice">
-          <input id="opp-weak" v-model="opponent" class="sr-only" type="radio" name="opponent" value="weak" />
-          <label for="opp-weak" class="card">
-            <span class="level" aria-hidden="true">●<span class="off">●●</span></span>
+          <input id="opp-medium" v-model="opponent" class="sr-only" type="radio" name="opponent" value="medium" />
+          <label for="opp-medium" class="card">
+            <span class="level" aria-hidden="true"><span class="off">●</span>●●</span>
+            <span class="sr-only">Difficulty 2 of 3.</span>
+            <span class="title">Medium</span>
+            <span class="sub">Neural network + search</span>
+          </label>
+          <InfoTip label="About the medium AI">
+            <span class="para"><b>A neural network + Monte Carlo Tree search</b>:</span>
+            <span class="para">
+              The network (a ResNet, 4 blocks × 32 filters) learned from ~1 million positions of
+               tournament games, trained for around 4 hours. 
+            </span>
+            <span class="para">The search covers 400 simulations per move. (Medium thinking time.)</span>
+          </InfoTip>
+        </div>
+        <div class="choice">
+          <input id="opp-easy" v-model="opponent" class="sr-only" type="radio" name="opponent" value="easy" />
+          <label for="opp-easy" class="card">
+            <span class="level" aria-hidden="true"><span class="off">●●</span>●</span>
             <span class="sr-only">Difficulty 1 of 3.</span>
             <span class="title">Easy</span>
             <span class="sub">Classic MinMax search</span>
           </label>
           <InfoTip label="About the easy AI">
             <span class="para">
-              <b>MinMax search, 2 moves deep</b>, written in TypeScript and run by the backend itself. It scores
-              positions by counting lines of stones.
+              A MinMax Algorithm with depth 2 search. (Minimal thinking time.)
             </span>
-            <span class="para">It always takes a winning five and blocks yours, but doesn't plan further ahead.</span>
           </InfoTip>
         </div>
       </div>
@@ -92,7 +101,7 @@ defineProps<{ busy: boolean; error: string | null }>();
 const emit = defineEmits<{ start: [color: Color, opponent: OpponentKind] }>();
 
 const color = ref<Color>('black');
-const opponent = ref<OpponentKind>('strong');
+const opponent = ref<OpponentKind>('easy');
 </script>
 
 <style scoped>
@@ -101,7 +110,7 @@ const opponent = ref<OpponentKind>('strong');
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 460px;
+  max-width: 520px;
 }
 fieldset {
   margin: 0;
@@ -117,6 +126,9 @@ legend {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.cards.three {
+  grid-template-columns: 1fr 1fr 1fr;
 }
 .choice {
   position: relative; /* the (i) is placed in its top right corner */
@@ -143,7 +155,7 @@ legend {
   gap: 4px;
   height: 100%;
   box-sizing: border-box;
-  padding: 14px 32px 14px 14px; /* room on the right for the (i) */
+  padding: 14px; /* the (i) sits in the top right corner, beside the stone / dots row */
   border: 2px solid #ddd6c8;
   border-radius: 12px;
   background: #fff;

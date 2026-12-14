@@ -1,7 +1,7 @@
 <template>
   <!--
     A small (i) button; its popup ("tooltip") holds technical details, so the page itself stays short.
-    Usage:  <InfoTip label="About the strong AI">Text, <b>bold</b>, ...</InfoTip>
+    Usage:  <InfoTip label="About the hard AI">Text, <b>bold</b>, ...</InfoTip>
             longer texts: several <span class="para">...</span>, each one a short paragraph
     The text goes between the tags: that's a "slot", the parent fills it in.
 
@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 
-// label: what a screen reader says for the button, e.g. "About the strong AI"
+// label: what a screen reader says for the button, e.g. "About the hard AI"
 defineProps<{ label: string }>();
 
 const id = useId(); // a unique id (the same on the server and in the browser), links button and popup

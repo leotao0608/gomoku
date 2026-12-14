@@ -16,7 +16,9 @@
         :aria-label="`${pointName([r, c])}${stone === 1 ? ' black' : stone === 2 ? ' white' : ''}`"
         @click="emit('play', r, c)"
       >
-        <span v-if="stone !== 0" class="stone" :class="[stone === 1 ? 'black' : 'white', stoneClass(r, c)]" />
+        <span v-if="stone !== 0" class="stone" :class="[stone === 1 ? 'black' : 'white', stoneClass(r, c)]">
+          <span v-if="showNumbers && numberAt.has(`${r},${c}`)" class="num">{{ numberAt.get(`${r},${c}`) }}</span>
+        </span>
         <span v-else-if="interactive" class="stone ghost" :class="humanColor" />
       </button>
     </template>
@@ -35,11 +37,15 @@ const props = defineProps<{
   humanColor: Color;
   interactive: boolean; // your turn and nothing running
   pending: Move | null; // your stone, not yet confirmed by the server
+  moves: Move[]; // every stone in the order played (your pending one last): for the move numbers
+  showNumbers: boolean;
 }>();
 const emit = defineEmits<{ play: [row: number, col: number] }>();
 
 const STAR_POINTS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
 const winning = computed(() => new Set(props.winningLine.map(([r, c]) => `${r},${c}`)));
+// "row,col" -> its move number (1 = Black's first move)
+const numberAt = computed(() => new Map(props.moves.map(([r, c], i) => [`${r},${c}`, i + 1])));
 const same = (m: Move | null, r: number, c: number) => !!m && m[0] === r && m[1] === c;
 
 function pointClass(r: number, c: number) {
@@ -55,6 +61,7 @@ function pointClass(r: number, c: number) {
 function stoneClass(r: number, c: number) {
   return {
     last: same(props.lastMove, r, c) && winning.value.size === 0,
+    numbered: props.showNumbers,
     pending: same(props.pending, r, c),
     win: winning.value.has(`${r},${c}`),
   };
@@ -134,13 +141,61 @@ function stoneClass(r: number, c: number) {
   border-radius: 50%;
   z-index: 1;
 }
+/*
+  Stones with depth: light from the top left. The radial gradient is the shine and the round shape;
+  the inset shadow darkens the lower right edge (the side away from the light); the outer shadow is
+  the stone's shadow on the wood.
+*/
 .stone.black {
-  background: radial-gradient(circle at 35% 30%, #666, #111 60%);
-  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.45);
+  background: radial-gradient(circle at 32% 28%, #9a9a9a 0, #444 14%, #161616 48%, #050505 100%);
+  box-shadow:
+    inset -1px -2px 3px rgba(0, 0, 0, 0.6),
+    1px 2px 3px rgba(0, 0, 0, 0.5);
 }
 .stone.white {
-  background: radial-gradient(circle at 35% 30%, #fff, #d6d6d6 70%);
-  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.35);
+  background: radial-gradient(circle at 32% 28%, #fff 0, #f7f5f0 28%, #dcd8cf 70%, #c4bfb4 100%);
+  box-shadow:
+    inset -1px -2px 3px rgba(80, 70, 50, 0.25),
+    1px 2px 3px rgba(0, 0, 0, 0.4);
+}
+/* a new stone is "tapped" onto the board: a bit bigger and lighter, then down to its place */
+.stone.last {
+  animation: place 0.16s ease-out;
+}
+@keyframes place {
+  from {
+    transform: scale(1.18);
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stone.last {
+    animation: none;
+  }
+}
+/* move numbers: white on black stones, black on white ones */
+.num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--cell) * 0.36);
+  font-weight: 600;
+  line-height: 1;
+}
+.stone.black .num {
+  color: #f2f2f2;
+}
+.stone.white .num {
+  color: #222;
+}
+/* with numbers shown, the last move is a red number instead of the red dot */
+.stone.last.numbered::after {
+  display: none;
+}
+.stone.last.numbered .num {
+  color: #e0312b;
 }
 .stone.ghost {
   opacity: 0;

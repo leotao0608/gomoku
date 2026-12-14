@@ -2,6 +2,9 @@
   <div class="page">
     <header>
       <h1>DeepFive Gomoku</h1>
+      <div class="settings-corner">
+        <SettingsMenu v-model:numbers="prefs.numbers" v-model:muted="prefs.muted" />
+      </div>
     </header>
 
     <main>
@@ -17,15 +20,19 @@
           :human-color="state.game.humanColor"
           :interactive="myTurn && !state.thinking"
           :pending="state.pending"
+          :moves="moves"
+          :show-numbers="prefs.numbers"
           @play="play"
         />
         <GameStatus
           :game="state.game"
           :thinking="state.thinking"
+          :slow="state.slow"
           :last-ai="state.lastAi"
           :win-rate="humanWinRate"
           :error="state.error"
           @leave="leave"
+          @again="playAgain"
         />
       </div>
     </main>
@@ -49,16 +56,38 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onMounted, watch } from 'vue';
+import { playStoneSound } from './composables/stoneSound';
 import { useGame } from './composables/useGame';
+import { usePrefs } from './composables/usePrefs';
 
 // The page runs twice: on the server (SSR, no localStorage there) and in the browser.
-const { state, myTurn, board, lastMove, winningLine, humanWinRate, resume, newGame, play, leave } = useGame({
-  fetch: (input, init) => fetch(input, init), // a wrapper: window.fetch must not be called as deps.fetch()
-  storage: import.meta.client ? window.localStorage : null,
+const { state, myTurn, board, moves, lastMove, winningLine, humanWinRate, resume, newGame, playAgain, play, leave } =
+  useGame({
+    fetch: (input, init) => fetch(input, init), // a wrapper: window.fetch must not be called as deps.fetch()
+    storage: import.meta.client ? window.localStorage : null,
+  });
+
+const { prefs, load } = usePrefs(import.meta.client ? window.localStorage : null);
+
+onMounted(() => {
+  // only in the browser: the saved settings, and continue a saved game after a reload
+  load();
+  void resume();
 });
 
-onMounted(resume); // only in the browser: continue a saved game after a reload
+// the stone sound: your stone (shown at once, before the server answers) and each new AI move
+function clack(): void {
+  if (!prefs.muted) playStoneSound();
+}
+watch(
+  () => state.pending,
+  (p) => p && clack(),
+);
+watch(
+  () => state.lastAi,
+  (ai) => ai && clack(),
+);
 </script>
 
 <style>
@@ -83,13 +112,30 @@ body {
   padding: 24px 16px 12px;
 }
 header {
+  position: relative; /* the settings button sits in its top right corner */
+  align-self: stretch; /* as wide as the page, not just the title: so "right" is the page's right */
+  padding: 0 44px; /* room for the 36 px settings button, on both sides so the title stays centered */
   margin-bottom: 28px;
   text-align: center;
+}
+.settings-corner {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%); /* vertically centered on the title */
+  /* transform puts the menu on its own layer: lift that layer above the cards and the board, which
+     come later on the page and would otherwise be drawn over the open panel */
+  z-index: 30;
 }
 h1 {
   margin: 0;
   font-size: 2rem;
   letter-spacing: -0.5px;
+}
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.6rem; /* "DeepFive Gomoku" on one line next to the settings button */
+  }
 }
 main {
   display: flex;
