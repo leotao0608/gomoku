@@ -1,0 +1,4 @@
+# Files that run on Linux keep Linux line endings (LF) even in a Windows checkout
+# (core.autocrlf would otherwise turn them into CRLF, and bash fails on the \r)
+*.sh text eol=lf
+deploy/Caddyfile text eol=lf

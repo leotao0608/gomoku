@@ -922,6 +922,14 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
 
 - Host: compare prices on the day (they changed several times in 2026), then measure the real speed of
   one AI move on that server before paying for a bigger one. 2 GB RAM is enough for everything.
+  -- decided (2026-12-13): DigitalOcean, Toronto, Basic Regular 1 vCPU / 2 GB / 50 GB, $12/mo + 13% HST
+  (no extra IPv4 fee; 2,000 GiB outbound/month included). Tried first: Azure for Students ($100, no
+  card): its policy allows only 5 regions (norwayeast, westus2, francecentral, swedencentral,
+  belgiumcentral) and none of them allowed creating a VM for this subscription. Hugging Face Docker
+  Spaces now need the $9/mo PRO plan and sleep when unused. Upgrade path: resize to 2 vCPU ($18) and
+  AI_WORKERS=2 if the load test on the server says moves are too slow.
+- Domain: none yet; SITE_ADDRESS=<ip-with-dashes>.sslip.io gets a real HTTPS certificate. A bought
+  domain later (and Cloudflare's free proxy in front) changes only .env.
 
 #### Files (stage 3; paths assume the monorepo)
 
@@ -1061,8 +1069,28 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   other load (2.1-3.3 moves/s for the same 10 games): measure on the real server before choosing.
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
+  -- files written and tested locally (2026-12-13); the server isn't running yet:
+  - CI job `publish` (main only, after `app` passes): builds the 3 server images, pushes
+    ghcr.io/leotao0608/gomoku-{ai,backend,frontend}:latest and :sha-<commit>. The repo is private, so
+    the images are too: the server logs in with a classic token that has only read:packages.
+  - deploy/compose.yaml: the images + Caddy (ports 80/443 only; Let's Encrypt certificate; zstd/gzip;
+    HSTS and other security headers), logs capped at 3 x 10 MB per container. deploy/.env:
+    SITE_ADDRESS, AI_WORKERS, TAG (latest, or sha-... to go back).
+  - Rate limit per IP in the backend (@nestjs/throttler, backend/src/rate-limit.ts): per minute 15
+    creates, 40 moves, 120 other requests; /api/health unlimited; 429 with a short message;
+    RATE_LIMITS=off for load tests. The client IP: Caddy overwrites X-Forwarded-For with the real
+    address, Nuxt's proxy passes it on, Express 'trust proxy' = loopback + private networks.
+  - deploy/setup-server.sh (once, as root): user gomoku with the root SSH key, automatic security
+    updates (reboot 09:00 UTC if needed), ufw (22/80/443), fail2ban, 2 GB swap, Docker from
+    docker.com, then SSH key-only and no root login. deploy/README.md: all steps.
+  - Tested: setup-server.sh in an Ubuntu 24.04 container (firewall/swap/systemctl stubbed), twice;
+    the production compose locally with SITE_ADDRESS=localhost: http -> https 308, headers, zstd,
+    smoke test over https; the limit gave 429 after 15 creates, a faked X-Forwarded-For from outside
+    changed nothing, different IPs inside the network counted apart. Memory: caddy 23 MB, frontend
+    44 MB, backend 45 MB, ai 200 MB.
+  - Still to do: create the Droplet, run setup, first deploy, load test on the server, root README.
 - **7g.** CI: tests run on every push
-  -- written (2026-12-13); the first run on GitHub is still to check (after the push: Actions tab).
+  -- done (2026-12-13): the first run on GitHub (commit 26da465) passed, all 5 jobs green.
   .github/workflows/ci.yml, on every push / pull request / by hand ("Run workflow"); 5 jobs on
   GitHub's Ubuntu machines, the first 4 at the same time:
   - cpp: g++ builds and runs tests.cpp (asserts on), builds engine_cli

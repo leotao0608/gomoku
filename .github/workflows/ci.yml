@@ -8,6 +8,8 @@
 #   frontend  Nuxt: type check, tests, production build
 #   app       only if all of the above pass: docker compose builds and starts the WHOLE app, then
 #             tools/smoke_test.mjs plays through it like a browser
+#   publish   only on main, only if app passed: builds the three server images and pushes them to
+#             GitHub's container registry (ghcr.io), where the server downloads them (deploy/README.md)
 name: CI
 
 on:
@@ -120,3 +122,50 @@ jobs:
       - name: Stop the app
         if: always()
         run: docker compose down
+
+  publish:
+    needs: app
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # may push images to this account's ghcr.io packages
+    strategy:
+      matrix: # one machine per image, at the same time
+        include:
+          - image: ai
+            context: .
+            dockerfile: ai_service/Dockerfile
+          - image: backend
+            context: backend
+            dockerfile: backend/Dockerfile
+          - image: frontend
+            context: frontend
+            dockerfile: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - name: Log in to ghcr.io (GITHUB_TOKEN is a short-lived token GitHub gives every run)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the server image and push it
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          target: server
+          push: true
+          # latest = what the server runs; sha-... = this exact commit, to go back to if a release is bad
+          # (the account name must be lowercase in an image name; leotao0608 already is)
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/gomoku-${{ matrix.image }}:latest
+            ghcr.io/${{ github.repository_owner }}/gomoku-${{ matrix.image }}:sha-${{ github.sha }}
+          # links the image to this repo, so it gets the repo's access rights
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          # reuse unchanged layers (e.g. torch) from the last run: much faster
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

@@ -1,0 +1,28 @@
+# Caddy: the web server in front of the app (deploy/compose.yaml). SITE_ADDRESS comes from .env.
+# With a real name (159-203-1-2.sslip.io, or your own domain) Caddy gets and renews an HTTPS
+# certificate from Let's Encrypt by itself and redirects http:// to https://.
+# Docs: https://caddyserver.com/docs/caddyfile
+
+{$SITE_ADDRESS} {
+	# compress text (html, js, css, json): several times fewer bytes per page load
+	encode zstd gzip
+
+	# everything goes to the website; it forwards /api/... to the backend itself. Caddy sets
+	# X-Forwarded-For to the visitor's real IP (ignoring any the visitor sent), which the backend's rate
+	# limit uses (backend/src/setup.ts)
+	reverse_proxy frontend:3000
+
+	header {
+		# browsers: only ever use https for this site, for a year
+		Strict-Transport-Security "max-age=31536000"
+		# don't guess file types; don't show this site inside other sites' frames
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# don't announce which server software this is
+		-Server
+	}
+
+	# one line per request in `docker compose logs caddy`
+	log
+}

@@ -15,6 +15,7 @@ import type { AiMove } from '../src/opponents/opponent';
 /** supertest doesn't know what the body is (type any): say so once, here. */
 const view = (res: { body: unknown }): GameView => res.body as GameView;
 import { configureApp } from '../src/setup';
+import { CREATE_PER_MINUTE, OTHER_PER_MINUTE } from '../src/rate-limit';
 
 class FakeAi {
   answers: (Move | Error)[] = [];
@@ -152,5 +153,55 @@ describe('Game API (HTTP)', () => {
       201,
     );
     expect(view(res).moves).toEqual([[7, 7]]); // its opening book: the center
+  });
+});
+
+describe('Rate limits (per client IP)', () => {
+  let app: INestApplication<App>;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AiClient)
+      .useValue(new FakeAi())
+      .compile();
+    app = configureApp(module.createNestApplication()) as INestApplication<App>;
+    await app.init();
+  });
+
+  afterEach(async () => {
+    delete process.env.RATE_LIMITS;
+    await app.close();
+  });
+
+  // supertest connects from this machine (loopback), which 'trust proxy' believes (src/setup.ts), so
+  // X-Forwarded-For plays the browser's IP, like Caddy -> Nuxt send it on the server
+  const createFrom = (ip: string) =>
+    request(app.getHttpServer())
+      .post('/api/game/create')
+      .set('X-Forwarded-For', ip)
+      .send({ humanColor: 'black' });
+
+  it('one IP: create works CREATE_PER_MINUTE times, then 429 with a short message; another IP is not affected', async () => {
+    for (let i = 0; i < CREATE_PER_MINUTE; i++) {
+      await createFrom('203.0.113.7').expect(201);
+    }
+    const res = await createFrom('203.0.113.7').expect(429);
+    const body = res.body as { message: string };
+    expect(body.message).toMatch(/wait a minute/);
+    expect(JSON.stringify(body)).not.toMatch(/at .*\.ts|stack/i);
+    await createFrom('198.51.100.20').expect(201); // a different player has their own budget
+  });
+
+  it('GET /api/health is never limited (Docker asks it all the time)', async () => {
+    for (let i = 0; i < OTHER_PER_MINUTE + 5; i++) {
+      await request(app.getHttpServer()).get('/api/health').expect(200);
+    }
+  });
+
+  it('RATE_LIMITS=off turns it off (for load tests)', async () => {
+    process.env.RATE_LIMITS = 'off';
+    for (let i = 0; i < CREATE_PER_MINUTE + 5; i++) {
+      await createFrom('203.0.113.7').expect(201);
+    }
   });
 });

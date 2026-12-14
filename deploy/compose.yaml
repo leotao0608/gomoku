@@ -1,0 +1,75 @@
+# The app on the server (stage 3, milestone 7f). Differences from ../compose.yaml (the laptop version):
+#   - no `build:`: the images are built by CI (.github/workflows/ci.yml, job publish) and downloaded
+#     from ghcr.io, so the small server never compiles anything
+#   - Caddy in front: the only container with open ports (80 and 443). It gets an HTTPS certificate
+#     from Let's Encrypt by itself, renews it, compresses responses, and passes requests to the website
+#   - log files are capped, so they can't fill the disk over months
+#
+#   internet --443--> caddy --> frontend (Nuxt :3000) --/api--> backend (:3001) --/move--> ai (:8000)
+#
+# On the server, in the folder with this file, Caddyfile and .env (see README.md here):
+#   docker compose pull       download the newest images
+#   docker compose up -d      start / update everything (only changed containers are recreated)
+#   docker compose ps         is everything running and healthy?
+#   docker compose logs -f backend
+name: gomoku
+
+# a YAML "anchor": written once here, reused below with <<: *logging
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m # at most 3 files of 10 MB per container, the oldest is deleted
+      max-file: '3'
+
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - '80:80' # Let's Encrypt checks the domain over plain http; Caddy then redirects http -> https
+      - '443:443' # https
+      - '443:443/udp' # http/3
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env} # e.g. 159-203-1-2.sslip.io
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # the certificates: kept across restarts (Let's Encrypt limits re-issuing)
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+    <<: *logging
+
+  frontend:
+    image: ${IMAGES:-ghcr.io/leotao0608/gomoku}-frontend:${TAG:-latest}
+    environment:
+      NUXT_BACKEND_URL: http://backend:3001
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    <<: *logging
+
+  backend:
+    image: ${IMAGES:-ghcr.io/leotao0608/gomoku}-backend:${TAG:-latest}
+    environment:
+      AI_URL: http://ai:8000
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-10000}
+      RATE_LIMITS: ${RATE_LIMITS:-on} # off only for a load test (backend/src/rate-limit.ts)
+    depends_on:
+      ai:
+        condition: service_healthy
+    restart: unless-stopped
+    <<: *logging
+
+  ai:
+    image: ${IMAGES:-ghcr.io/leotao0608/gomoku}-ai:${TAG:-latest}
+    # one worker per CPU core that can be spared: 1 on the 1-vCPU server (each worker ~200 MB of memory)
+    command: ['uvicorn', 'ai_service.app:app', '--host', '0.0.0.0', '--port', '8000', '--workers', '${AI_WORKERS:-1}']
+    restart: unless-stopped
+    <<: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:
