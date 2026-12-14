@@ -1,18 +1,85 @@
 <template>
+  <!--
+    The start page: pick your color and the opponent, then Play.
+    Each choice is a real radio button, only hidden and drawn as a card by its <label>: so the keyboard
+    (arrow keys move inside a group), screen readers and form submit all work like a normal form.
+    The (i) sits NEXT TO the label, not inside it: a button inside a label would be invalid HTML.
+  -->
   <form class="setup" @submit.prevent="emit('start', color, opponent)">
     <fieldset>
       <legend>Your stones</legend>
-      <label><input v-model="color" type="radio" value="black" /> Black (you move first)</label>
-      <label><input v-model="color" type="radio" value="white" /> White (the AI moves first)</label>
+      <div class="cards">
+        <div class="choice">
+          <input id="color-black" v-model="color" class="sr-only" type="radio" name="color" value="black" />
+          <label for="color-black" class="card">
+            <span class="stone black" aria-hidden="true" />
+            <span class="title">Black</span>
+            <span class="sub">You move first</span>
+          </label>
+          <InfoTip label="About playing Black">
+            <span class="para">
+              Black always moves first, and that's an advantage: in the ~24,000 tournament games the AI learned
+              from, Black won about 52%.
+            </span>
+            <span class="para">Freestyle rules: five or more in a row wins, no forbidden moves.</span>
+          </InfoTip>
+        </div>
+        <div class="choice">
+          <input id="color-white" v-model="color" class="sr-only" type="radio" name="color" value="white" />
+          <label for="color-white" class="card">
+            <span class="stone white" aria-hidden="true" />
+            <span class="title">White</span>
+            <span class="sub">The AI moves first</span>
+          </label>
+          <InfoTip label="About playing White">
+            The AI opens in the center and you answer: harder, because you start one stone behind.
+          </InfoTip>
+        </div>
+      </div>
     </fieldset>
 
     <fieldset>
       <legend>Opponent</legend>
-      <label><input v-model="opponent" type="radio" value="strong" /> Strong: neural network + MCTS</label>
-      <label><input v-model="opponent" type="radio" value="weak" /> Weak: MinMax, depth 2</label>
+      <div class="cards">
+        <div class="choice">
+          <input id="opp-strong" v-model="opponent" class="sr-only" type="radio" name="opponent" value="strong" />
+          <label for="opp-strong" class="card">
+            <span class="level" aria-hidden="true">●●●</span>
+            <span class="sr-only">Difficulty 3 of 3.</span>
+            <span class="title">Strong</span>
+            <span class="sub">Neural network + search</span>
+          </label>
+          <InfoTip label="About the strong AI">
+            <span class="para"><b>A neural network + tree search</b>: the search idea behind AlphaZero, small.</span>
+            <span class="para">
+              The network (a ResNet, 4 blocks × 32 filters) learned from ~1 million positions of strong
+              engines' tournament games (Gomocup), trained on a laptop CPU in 4.7 hours. It guesses the good
+              moves and who is winning.
+            </span>
+            <span class="para">The search then follows 400 lines ahead per move (~0.5 s), guided by those guesses.</span>
+            <span class="para"><b>Result:</b> 68 wins, 4 losses against a MinMax search 6 moves deep.</span>
+          </InfoTip>
+        </div>
+        <div class="choice">
+          <input id="opp-weak" v-model="opponent" class="sr-only" type="radio" name="opponent" value="weak" />
+          <label for="opp-weak" class="card">
+            <span class="level" aria-hidden="true">●<span class="off">●●</span></span>
+            <span class="sr-only">Difficulty 1 of 3.</span>
+            <span class="title">Easy</span>
+            <span class="sub">Classic MinMax search</span>
+          </label>
+          <InfoTip label="About the easy AI">
+            <span class="para">
+              <b>MinMax search, 2 moves deep</b>, written in TypeScript and run by the backend itself. It scores
+              positions by counting lines of stones.
+            </span>
+            <span class="para">It always takes a winning five and blocks yours, but doesn't plan further ahead.</span>
+          </InfoTip>
+        </div>
+      </div>
     </fieldset>
 
-    <button type="submit" :disabled="busy">{{ busy ? 'Starting…' : 'Start game' }}</button>
+    <button type="submit" class="play" :disabled="busy">{{ busy ? 'Starting…' : 'Play' }}</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </form>
 </template>
@@ -32,38 +99,126 @@ const opponent = ref<OpponentKind>('strong');
 .setup {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: 380px;
+  gap: 20px;
+  width: 100%;
+  max-width: 460px;
 }
 fieldset {
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: #fff;
+  margin: 0;
+  padding: 0;
+  border: none;
 }
 legend {
+  margin-bottom: 8px;
+  padding: 0;
   font-weight: 600;
-  padding: 0 4px;
 }
-button {
-  align-self: flex-start;
-  padding: 8px 20px;
-  font-size: 1rem;
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.choice {
+  position: relative; /* the (i) is placed in its top right corner */
+}
+.choice > .infotip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+/* hidden from the eye, but still there for the keyboard and screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px 32px 14px 14px; /* room on the right for the (i) */
+  border: 2px solid #ddd6c8;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.card:hover {
+  border-color: #b9b0a0;
+}
+input:checked + .card {
+  border-color: #2b2b2b;
+  box-shadow: 0 0 0 1px #2b2b2b;
+  background: #fffdf8;
+}
+input:focus-visible + .card {
+  outline: 3px solid #2b6cb0;
+  outline-offset: 2px;
+}
+.title {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.sub {
+  color: #666;
+  font-size: 0.9rem;
+}
+.stone {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  box-shadow: 0 2px 3px rgb(0 0 0 / 0.3);
+}
+.stone.black {
+  background: radial-gradient(circle at 35% 30%, #666, #111 60%);
+}
+.stone.white {
+  background: radial-gradient(circle at 35% 30%, #fff, #d8d4cc 70%);
+  border: 1px solid #bbb;
+  box-sizing: border-box;
+}
+.level {
+  margin-bottom: 4px;
+  font-size: 1.15rem;
+  letter-spacing: 2px;
+  line-height: 26px; /* as tall as the stones, so both rows of cards line up */
+}
+.level .off {
+  color: #ccc4b5;
+}
+.play {
+  padding: 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: 10px;
   background: #2b2b2b;
   color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
   cursor: pointer;
 }
-button:disabled {
+.play:hover:not(:disabled) {
+  background: #000;
+}
+.play:focus-visible {
+  outline: 3px solid #2b6cb0;
+  outline-offset: 2px;
+}
+.play:disabled {
   opacity: 0.5;
   cursor: default;
 }
 .error {
-  color: #b00020;
   margin: 0;
+  color: #b00020;
 }
 </style>

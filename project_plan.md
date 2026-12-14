@@ -1122,6 +1122,33 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   of the commit (189 + the engine test, which needs engine_cli built), compose + smoke test pass and
   the smoke test fails (exit 1) when the backend is stopped.
 
+- **7h.** UI polish, no database (planned 2026-12-13). Technical details go into info tooltips: a
+  small (i) icon at the top right of an option or a number; hovering (desktop), tapping (phone) or
+  focusing it with Tab (keyboard) opens a short popup; Esc or a tap elsewhere closes it. One
+  reusable component (InfoTip.vue); the page itself stays short and readable. In order:
+  1. Start page: centered, the site's name as the title: "DeepFive Gomoku" (Deep = deep learning,
+     Five = five in a row; chosen 2026-12-13; also the browser tab title and the link preview);
+     the color and opponent choices as clickable cards with one plain line each, a big Play
+     button; a footer.
+     Tooltips: Strong (network + MCTS, how many simulations, trained on what, 68-4 vs MinMax
+     depth 6), Easy (MinMax depth 2 in TypeScript, forced wins/blocks), Black/White (black moves
+     first, freestyle rules: five or more wins).
+     -- done (2026-12-13): InfoTip.vue (hover / tap / Tab+Esc, kept on screen on phones),
+     SetupPanel.vue as cards (hidden real radio buttons, so arrow keys and screen readers work),
+     app.vue header + footer (name + GitHub link; tagline and tech list dropped). Checked in the
+     browser: desktop hover, keyboard, a 375 px phone (popup moved back on screen, tap outside
+     closes), (i) doesn't select its card, Play works.
+  2. In the game: tooltips on the win rate (= 1 - the AI's value estimate after its search; a draw
+     counts as half), on "opening book" / "forced" tags and the AI's time; a clear "AI is thinking"
+     state (board dimmed, small animation); an end-of-game card (result, number of moves, play
+     again / switch colors, replay).
+  3. Stones with depth and a small placing animation; optional move numbers; stone sound + mute.
+  4. Move list (click a move to look at that position) and a win-rate bar / curve over the game,
+     kept in page memory.
+  5. Phones: tap once to preview, again to place; keyboard play; dark mode; favicon + Open Graph
+     tags (link previews); local win/loss counts in localStorage.
+  Later, with backend changes: undo, a hint move.
+
 After 7f: PostgreSQL (save games), accounts, online PvP (old plan in docs/web_plan_2026-10.md)
 
 ### later stages
