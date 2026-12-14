@@ -1069,7 +1069,9 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   other load (2.1-3.3 moves/s for the same 10 games): measure on the real server before choosing.
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
-  -- files written and tested locally (2026-12-13); the server isn't running yet:
+  -- ONLINE since 2026-12-13: https://159-203-35-40.sslip.io (DigitalOcean Droplet "gomoku",
+  159.203.35.40, Toronto TOR1, Ubuntu 24.04, 1 vCPU / 2 GB). Still open: load test on the server,
+  root README with the link. How it was done:
   - CI job `publish` (main only, after `app` passes): builds the 3 server images, pushes
     ghcr.io/leotao0608/gomoku-{ai,backend,frontend}:latest and :sha-<commit>. The repo is private, so
     the images are too: the server logs in with a classic token that has only read:packages.
@@ -1088,7 +1090,18 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
     smoke test over https; the limit gave 429 after 15 creates, a faked X-Forwarded-For from outside
     changed nothing, different IPs inside the network counted apart. Memory: caddy 23 MB, frontend
     44 MB, backend 45 MB, ai 200 MB.
-  - Still to do: create the Droplet, run setup, first deploy, load test on the server, root README.
+  - On the server (2026-12-13): setup-server.sh ran; smoke test over the internet passed; Let's
+    Encrypt certificate (renewed by Caddy by itself). Checked from outside: only 22/80/443 answer
+    (3000/3001/8000/2375/5432 closed), SSH offers only publickey, http -> https 308, TLS 1.0/1.1
+    refused, Via / X-Powered-By hidden (Caddyfile). IPv6 left off (Docker would show all IPv6
+    visitors as one IP to the rate limit). In the DigitalOcean panel: billing alert at $15, Cloud
+    Firewall "gomoku-web" (in: 22, 80, 443 tcp; out: all), monitoring alert on public outbound
+    bandwidth >= 50 Mb/s for 1 hour (email).
+  - To remember: the ghcr.io token (read:packages) on the server expires ~2027-01-13. The site keeps
+    running without it; only `docker compose pull` (updating) needs a new token + docker login.
+    In-memory games are lost when a container restarts (nightly security reboots too).
+  - Later: rebuild the images monthly in CI (base image patches); a bought domain + Cloudflare
+    proxy; making the repo + images public (then no token; commit emails become public).
 - **7g.** CI: tests run on every push
   -- done (2026-12-13): the first run on GitHub (commit 26da465) passed, all 5 jobs green.
   .github/workflows/ci.yml, on every push / pull request / by hand ("Run workflow"); 5 jobs on
@@ -1136,7 +1149,7 @@ Files (later): cnn/self_play.py
 #### Milestones (later)
 
 - **6.** MCTS + CNN beats MinMax (see stage 2: 6a-6e)
-- **7.** online: anyone can play the AI on the web (see stage 3: 7a-7g)
+- **7.** online: anyone can play the AI on the web (see stage 3: 7a-7g) -- online 2026-12-13
 - **8.** self-play: round N network beats round 1; the lost games vs MinMax depth 6 showed the next weak
   spot: long forcing lines (VCF: continuous fours) that even 6,400 simulations miss -> also add a
   small VCF search before MCTS
