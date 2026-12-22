@@ -13,8 +13,9 @@ from cnn import config
 from cnn.board import BLACK, WHITE, Board
 from cnn.export_model import SHAPE_KEYS
 from cnn.model import GomokuNet
-from cnn.self_play import (CENTER, N, game_seed, load_round, play_game, position_moves, run_round,
-                           start_position, visit_distribution)
+from cnn.self_play import (CENTER, KINDS, N, balanced_start, game_seed, load_round, play_game, position_moves,
+                           random_stones, run_round, search_value, start_kind, start_position,
+                           visit_distribution)
 
 SIMS = 4
 OPENINGS = [[(7, 7), (7, 8), (8, 7)], [(7, 7), (6, 8), (8, 8), (6, 6), (9, 9)]]   # 3 and 5 stones
@@ -92,12 +93,52 @@ def test_same_seed_same_game():
     assert len(others) > 1
 
 
-def test_start_positions_every_4th_empty_then_openings_in_turn():
-    starts = [start_position(g, OPENINGS, empty_every=4) for g in range(12)]
-    assert [s == [CENTER] for s in starts] == [True, False, False, False] * 3
-    opening_games = [s for s in starts if s != [CENTER]]
-    assert opening_games == [OPENINGS[i % 2] for i in range(9)]   # 0, 1, 0, 1, ... no opening skipped
-    assert game_seed(2, 17) != game_seed(1, 17) != game_seed(1, 18)
+# ---------- start positions ----------
+
+def test_start_kinds_and_openings_in_turn():
+    kinds = [start_kind(g, early_every=4) for g in range(16)]
+    assert kinds == (["reply"] + ["opening"] * 3 + ["balanced"] + ["opening"] * 3) * 2
+    starts = [start_position(g, g, OPENINGS, None, early_every=4) for g in range(16) if kinds[g] == "opening"]
+    assert starts == [OPENINGS[i % 2] for i in range(12)]    # 0, 1, 0, 1, ... no opening skipped
+    assert len({game_seed(r, g) for r in range(3) for g in range(50)}) == 150
+
+
+def test_reply_start_is_the_center_and_any_neighbour():
+    starts = [start_position(0, seed, OPENINGS, None) for seed in range(200)]
+    assert all(len(s) == 2 and s[0] == CENTER for s in starts)
+    replies = {s[1] for s in starts}
+    assert len(replies) == 8                                  # all 8 neighbours occur, nothing else
+    assert all(max(abs(r - 7), abs(c - 7)) == 1 for r, c in replies)
+    assert start_position(0, 9, OPENINGS, None) == start_position(0, 9, OPENINGS, None)
+
+
+def test_random_stones_are_legal_and_close_together():
+    for seed in range(200):
+        moves = random_stones(5, np.random.default_rng(seed))
+        assert len(set(moves)) == 5 and moves[0] == CENTER
+        for i, (r, c) in enumerate(moves[1:], start=1):
+            assert 0 <= r < N and 0 <= c < N
+            assert min(max(abs(r - a), abs(c - b)) for a, b in moves[:i]) <= 2
+
+
+def test_balanced_start_keeps_only_even_positions():
+    net = tiny_net()
+    values = [abs(search_value(net, random_stones(3, np.random.default_rng(s)), 10)) for s in range(20)]
+    limit = float(np.median(values))                          # so about half of the random starts are refused
+    for seed in range(10):
+        moves = balanced_start(net, np.random.default_rng(seed), stones=(3, 5), max_q=limit, simulations=10)
+        assert len(moves) in (3, 5)
+        assert abs(search_value(net, moves, 10)) <= limit
+
+
+def test_balanced_start_gives_the_most_even_one_when_none_is_even():
+    net, seed = tiny_net(), 4
+    moves = balanced_start(net, np.random.default_rng(seed), stones=(3,), max_q=-1.0, simulations=10, tries=6)
+    rng, seen = np.random.default_rng(seed), []
+    for _ in range(6):                                        # the same 6 candidates again
+        rng.choice((3,))
+        seen.append(random_stones(3, rng))
+    assert abs(search_value(net, moves, 10)) == min(abs(search_value(net, m, 10)) for m in seen)
 
 
 # ---------- files, resume, several processes ----------
@@ -109,7 +150,8 @@ def test_saved_round_rebuilds_every_position(model_file, tmp_path):
     data = load_round(out)
     assert sorted(data["game"].tolist()) == [0, 1, 2, 3, 4]
     assert stats["games"] == 5 and stats["positions"] == len(data["pos_ply"])
-    assert stats["empty_board_starts"]["games"] == 2                   # games 0 and 4
+    assert [KINDS[k] for k in data["start_kind"]] == ["reply", "opening", "opening", "opening", "balanced"]
+    assert [stats[f"{kind}_starts"]["games"] for kind in KINDS] == [3, 1, 1]
     assert json.loads((out / "stats.json").read_text())["games"] == 5
     for i in range(len(data["pos_ply"])):
         board = Board()

@@ -3,9 +3,14 @@ Stage 4b: self-play. The best network plays itself, and every position is saved 
 the search thought of it (see project_plan.md, stage 4). One run of this script = one round's data.
 
 One game:
-  1. the start position: every SELFPLAY_EMPTY_EVERY-th game is an "empty board" game (only Black's
-     first stone in the center, the search plays from White's first move on); the others start from
-     a Gomocup opening, taking the openings in turn
+  1. the start position, one of three kinds:
+       opening   (75%)    a Gomocup opening, taking the openings in turn
+       reply     (12.5%)  Black in the center + White on a random neighbour. White's first move isn't
+                          left to the network: it has never seen a board with one stone and plays almost
+                          at random there (on the web, the opening book plays that move)
+       balanced  (12.5%)  3 or 5 random stones near the center that the search rates as about even. In
+                          the reply games Black is well ahead; if one side nearly always wins, the
+                          results can't teach which moves are better
   2. the network + MCTS plays both sides, with root noise and, for the first SELFPLAY_TEMP_MOVES moves
      after the start position, moves drawn in proportion to the visits (both from mcts_nn.py, step 4a)
   3. after every move: how many stones were on the board (the position is rebuilt from the game's
@@ -18,7 +23,8 @@ threads. SELFPLAY_WORKERS processes each load the network once (1 torch thread e
 games; the main process writes every SELFPLAY_SAVE_EVERY finished games to a new file.
 
 Every game has a number (0, 1, 2, ...). Its start position and its random seed depend only on that
-number and the round, so a game is the same whichever process plays it, and can be replayed alone.
+number, the round and the model, so a game is the same whichever process plays it, and can be
+replayed alone.
 Resuming: running the same command again plays only the games that aren't in the files yet. A round
 must not mix models or settings: round.json remembers them and a resume with others is refused.
 
@@ -47,25 +53,81 @@ import torch
 from cnn import config
 from cnn.board import BLACK, SIZE, WHITE, Board
 from cnn.export_model import load_exported
-from cnn.mcts_nn import NetMCTSPlayer
+from cnn.mcts_nn import MCTS, NetMCTSPlayer
 
 N = SIZE
 CENTER = (N // 2, N // 2)
+NEIGHBOURS = [(CENTER[0] + dr, CENTER[1] + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if (dr, dc) != (0, 0)]
+KINDS = ("opening", "reply", "balanced")            # start kinds; the files store the index (0, 1, 2)
+BALANCED_TRIES = 100                                # ~1 in 4 random starts is even, so this is never reached
 
 
-# ---------- one game ----------
-
-def start_position(game: int, openings: list[list[tuple[int, int]]],
-                   empty_every: int = config.SELFPLAY_EMPTY_EVERY) -> list[tuple[int, int]]:
-    """Game 0, e, 2e, ...: only the center stone. The others: the openings in turn (0, 1, 2, ...)."""
-    if game % empty_every == 0:
-        return [CENTER]
-    earlier_opening_games = game - game // empty_every - 1
-    return [tuple(m) for m in openings[earlier_opening_games % len(openings)]]
-
+# ---------- start positions ----------
 
 def game_seed(round_no: int, game: int) -> int:
     return round_no * 1_000_000 + game
+
+
+def start_kind(game: int, early_every: int = config.SELFPLAY_EARLY_EVERY) -> str:
+    """Every early_every-th game is an early one: reply, balanced, reply, ... The others: opening."""
+    if game % early_every != 0:
+        return "opening"
+    return "reply" if game // early_every % 2 == 0 else "balanced"
+
+
+def random_stones(count: int, rng: np.random.Generator) -> list[tuple[int, int]]:
+    """Black in the center, then each stone at most 2 points away from a random earlier one."""
+    board = Board()
+    board.play(CENTER)
+    while len(board.history) < count:
+        r, c = board.history[rng.integers(len(board.history))]
+        move = (int(r + rng.integers(-2, 3)), int(c + rng.integers(-2, 3)))
+        if board.is_valid(move):
+            board.play(move)
+    return list(board.history)
+
+
+def search_value(model, moves: list[tuple[int, int]], simulations: int) -> float:
+    """The search's value (-1..1) of a position for the side to move, without any noise."""
+    board = Board()
+    for m in moves:
+        board.play(m)
+    root = MCTS(model, simulations=simulations).search(board)
+    if root.terminal is not None:
+        return root.terminal
+    i = int(np.argmax(root.child_n))
+    return float(root.child_w[i] / root.child_n[i])
+
+
+def balanced_start(model, rng: np.random.Generator, stones: tuple[int, ...] = config.SELFPLAY_BALANCED_STONES,
+                   max_q: float = config.SELFPLAY_BALANCED_MAX_Q,
+                   simulations: int = config.SELFPLAY_BALANCED_SIMULATIONS,
+                   tries: int = BALANCED_TRIES) -> list[tuple[int, int]]:
+    """Random stones until the search rates them as even; after `tries`, the most even ones seen."""
+    best, best_q = None, np.inf
+    for _ in range(tries):
+        moves = random_stones(int(rng.choice(stones)), rng)
+        q = abs(search_value(model, moves, simulations))
+        if q < best_q:
+            best, best_q = moves, q
+        if q <= max_q:
+            break
+    return best
+
+
+def start_position(game: int, seed: int, openings: list[list[tuple[int, int]]], model,
+                   early_every: int = config.SELFPLAY_EARLY_EVERY) -> list[tuple[int, int]]:
+    kind = start_kind(game, early_every)
+    if kind == "opening":
+        earlier_opening_games = game - game // early_every - 1
+        return [tuple(m) for m in openings[earlier_opening_games % len(openings)]]
+    rng = np.random.default_rng([seed, 1])          # not the player's generator, which is default_rng(seed)
+    if kind == "reply":
+        return [CENTER, NEIGHBOURS[rng.integers(len(NEIGHBOURS))]]
+    return balanced_start(model, rng)
+
+
+# ---------- one game ----------
 
 
 def play_game(model, start: list[tuple[int, int]], seed: int, simulations: int = config.SELFPLAY_SIMULATIONS,
@@ -109,7 +171,8 @@ def save_part(path: Path, games: list[dict]) -> None:
     """
     Write finished games to one .npz file (numpy arrays; variable-length lists are stored flat plus
     start offsets: game i's moves are moves[move_start[i]:move_start[i + 1]]).
-      per game:      game (number), seed, winner (1 Black / 2 White / 0 draw), start_len, move_start
+      per game:      game (number), seed, winner (1 Black / 2 White / 0 draw), start_kind (index in
+                     KINDS), start_len (stones placed without a search), move_start
       per position:  pos_game (row in this file's games), pos_ply (stones on the board before the move),
                      pos_forced, pos_value (result for the side to move), visit_start
       flat:          moves (cells, row * 15 + col), visit_cell + visit_count (the searched moves only)
@@ -123,6 +186,7 @@ def save_part(path: Path, games: list[dict]) -> None:
         "game": np.array([g["game"] for g in games], dtype=np.int32),
         "seed": np.array([g["seed"] for g in games], dtype=np.int64),
         "winner": np.array([g["winner"] for g in games], dtype=np.int8),
+        "start_kind": np.array([KINDS.index(g["kind"]) for g in games], dtype=np.int8),
         "start_len": np.array([g["start_len"] for g in games], dtype=np.int16),
         "move_start": np.cumsum([0] + [len(g["moves"]) for g in games]).astype(np.int32),
         "moves": np.array([m for g in games for m in g["moves"]], dtype=np.int16),
@@ -150,7 +214,7 @@ def load_round(round_dir: Path) -> dict[str, np.ndarray]:
     if not parts:
         raise FileNotFoundError(f"no part_*.npz in {round_dir}")
     out = {k: np.concatenate([p[k] for p in parts]) for k in
-           ("game", "seed", "winner", "start_len", "moves", "pos_ply", "pos_forced", "pos_value",
+           ("game", "seed", "winner", "start_kind", "start_len", "moves", "pos_ply", "pos_forced", "pos_value",
             "visit_cell", "visit_count")}
     games_before = np.cumsum([0] + [len(p["game"]) for p in parts])
     out["pos_game"] = np.concatenate([p["pos_game"] + games_before[i] for i, p in enumerate(parts)])
@@ -178,7 +242,6 @@ def visit_distribution(data: dict[str, np.ndarray], i: int) -> np.ndarray:
 def round_stats(data: dict[str, np.ndarray]) -> dict:
     games = len(data["game"])
     lengths = np.diff(data["move_start"])
-    empty = data["start_len"] == 1
     sequences = {tuple(data["moves"][data["move_start"][i]:data["move_start"][i + 1]]) for i in range(games)}
 
     def results(mask):
@@ -194,8 +257,7 @@ def round_stats(data: dict[str, np.ndarray]) -> dict:
         "average_positions_per_game": round(len(data["pos_ply"]) / games, 1),
         "distinct_games": len(sequences),
         "all": results(np.ones(games, dtype=bool)),
-        "empty_board_starts": results(empty),
-        "opening_starts": results(~empty),
+        **{f"{kind}_starts": results(data["start_kind"] == i) for i, kind in enumerate(KINDS)},
     }
 
 
@@ -218,21 +280,26 @@ def check_round_settings(round_dir: Path, settings: dict) -> None:
 
 # ---------- many games, in several processes ----------
 
-_model = None                                       # the network of one worker process
+def play_numbered_game(model, openings: list, round_no: int, game: int, settings: dict) -> dict:
+    """Game number `game` of a round: find its start position, play it."""
+    seed = game_seed(round_no, game)
+    record = play_game(model, start_position(game, seed, openings, model), seed, **settings)
+    return {**record, "game": game, "kind": start_kind(game)}
 
 
-def _init_worker(model_path: str) -> None:
-    global _model
+_worker_args = None                                 # (network, openings, round_no, settings) of one worker process
+
+
+def _init_worker(model_path: str, openings: list, round_no: int, settings: dict) -> None:
+    global _worker_args
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # Ctrl+C: the main process saves and stops the workers
     torch.set_num_threads(1)
-    _model, _ = load_exported(Path(model_path))
+    _worker_args = (load_exported(Path(model_path))[0], openings, round_no, settings)
 
 
-def _play_task(task: tuple) -> dict:
-    game, start, seed, settings = task
-    record = play_game(_model, start, seed, **settings)
-    record["game"] = game
-    return record
+def _play_task(game: int) -> dict:
+    model, openings, round_no, settings = _worker_args
+    return play_numbered_game(model, openings, round_no, game, settings)
 
 
 def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, openings: list,
@@ -246,7 +313,10 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
     settings = {"simulations": simulations, "noise": config.SELFPLAY_NOISE, "alpha": config.SELFPLAY_ALPHA,
                 "temp_moves": config.SELFPLAY_TEMP_MOVES}
     check_round_settings(round_dir, {"model": str(model_path), "model_sha256": file_sha256(model_path),
-                                     "empty_every": config.SELFPLAY_EMPTY_EVERY, **settings})
+                                     "early_every": config.SELFPLAY_EARLY_EVERY,
+                                     "balanced_stones": list(config.SELFPLAY_BALANCED_STONES),
+                                     "balanced_max_q": config.SELFPLAY_BALANCED_MAX_Q,
+                                     "balanced_simulations": config.SELFPLAY_BALANCED_SIMULATIONS, **settings})
     existing = part_files(round_dir)
     done = {int(g) for p in existing for g in np.load(p)["game"]}
     todo = [g for g in range(games) if g not in done]
@@ -264,14 +334,14 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
             next_part += 1
             buffer = []
 
-    tasks = [(g, start_position(g, openings), game_seed(round_no, g), settings) for g in todo]
     pool = None
     if workers == 1:
         model, _ = load_exported(model_path)
-        results = ({**play_game(model, start, seed, **s), "game": g} for g, start, seed, s in tasks)
+        results = (play_numbered_game(model, openings, round_no, g, settings) for g in todo)
     else:
-        pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(str(model_path),))
-        results = pool.imap_unordered(_play_task, tasks)   # in the order they finish
+        pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker,
+                                            initargs=(str(model_path), openings, round_no, settings))
+        results = pool.imap_unordered(_play_task, todo)    # in the order they finish
     try:
         for record in results:
             buffer.append(record)
@@ -279,8 +349,8 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
             hours = (time.time() - started) / 3600
             rate = played / hours
             winner = {BLACK: "Black wins", WHITE: "White wins", 0: "draw"}[record["winner"]]
-            progress(f"game {record['game']:5d} ({played}/{len(todo)}): {len(record['moves']):3d} stones, "
-                     f"{winner:10s} | {rate:5.0f} games/hour, about {(len(todo) - played) / rate * 60:4.0f} min left")
+            progress(f"game {record['game']:5d} ({played}/{len(todo)}): {record['kind']:8s} "
+                     f"{len(record['moves']):3d} stones, {winner:10s} | {rate:5.0f} games/hour, about {(len(todo) - played) / rate * 60:4.0f} min left")
             if len(buffer) >= save_every:
                 flush()
     except KeyboardInterrupt:
@@ -318,7 +388,7 @@ def main() -> None:
     records = [json.loads(line) for line in config.RECORDS.open(encoding="utf-8")]
     openings = gomocup_openings(records)
     print(f"model {args.model}, {len(openings)} Gomocup openings, "
-          f"every {config.SELFPLAY_EMPTY_EVERY}th game from an empty board")
+          f"every {config.SELFPLAY_EARLY_EVERY}th game starts with 2-{max(config.SELFPLAY_BALANCED_STONES)} stones")
     stats = run_round(args.model, args.out / f"round_{args.round:03d}", args.round, args.games, openings,
                       workers=args.workers, simulations=args.simulations, save_every=args.save_every)
     if stats:

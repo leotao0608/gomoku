@@ -62,7 +62,11 @@ SELFPLAY_DIR = Path("data/selfplay")   # round_000/, round_001/, ... written by 
 SELFPLAY_GAMES = 2000    # games per round
 SELFPLAY_WORKERS = 8     # processes playing at once, 1 torch thread each (12 cores / 16 threads, 16 GB)
 SELFPLAY_SIMULATIONS = 400
-SELFPLAY_EMPTY_EVERY = 4 # every 4th game starts from an empty board (25%), the rest from Gomocup openings
+SELFPLAY_EARLY_EVERY = 4 # every 4th game starts with only a few stones (25%), the rest from Gomocup openings;
+                         # these early games are in turn "reply" and "balanced" starts (see self_play.py)
+SELFPLAY_BALANCED_STONES = (3, 5)      # stones of a balanced start (of 40 random 4-stone starts none was even)
+SELFPLAY_BALANCED_MAX_Q = 0.2          # even = the search's value is between -0.2 and +0.2
+SELFPLAY_BALANCED_SIMULATIONS = 200    # simulations to rate one random start (~1 in 4 is even)
 SELFPLAY_SAVE_EVERY = 50 # games per saved file: a crash loses at most this many finished games
 
 # ---------- stage 3: the AI service (ai_service/app.py) ----------

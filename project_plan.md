@@ -1202,20 +1202,31 @@ best -> the candidate becomes the best if it wins >= 55%.
   6 new tests (off = no random numbers drawn at all; same seed = same game; noise only at the root).
 - **4b.** cnn/self_play.py: 8 worker processes (1 torch thread each), each plays games with the
   best network and writes them to data/selfplay/round_NNN/ (moves, visit counts per position,
-  result). 75% of games start from Gomocup openings, 25% from an empty board (book moves as now).
+  result). 75% of games start from Gomocup openings, 25% from only 2-5 stones (see below).
   Measure games/hour first (estimate: ~18 s per game per process -> ~1,500 games/hour with 8).
-  -- code done (2026-12-21), not run yet: python -m cnn.self_play --round 0 [--games 40].
-  Decided while building: every 4th game starts with only the center stone (the search plays from
-  White's first move: the book's 2nd move would make all empty-board games start the same); the
-  other games take the 36 Gomocup openings in turn; temperature counts the 10 moves from the start
-  position (else long openings would get none). A game's start and seed depend only on its number,
-  so it plays the same in any process. The main process saves every 50 finished games
+  -- code done (2026-12-21), round 0 not run yet: python -m cnn.self_play --round 0 [--games 40].
+  Decided while building: the opening games take the 36 Gomocup openings in turn; temperature
+  counts the 10 moves from the start position (else long openings would get none). A game's start
+  and seed depend only on its number, the round and the model, so it plays the same in any process. The main process saves every 50 finished games
   (part_NNNN.npz, written under another name and then renamed); the same command resumes; Ctrl+C
   saves first; round.json refuses a resume with another model (SHA-256) or other settings.
-  stats.json: games/hour, Black / White / draws (empty-board vs opening starts), distinct games.
-  load_round / position_moves / visit_distribution read the data back (for 4c). 10 tests (tiny
+  stats.json: games/hour, Black / White / draws (per start kind), distinct games.
+  load_round / position_moves / visit_distribution read the data back (for 4c). 14 tests (tiny
   network): legal games, targets, values, forced moves, seeds, resume, 2 processes = 1 process.
-  Open: run 40 games to measure games/hour, then round 0 (2,000 games).
+  Timing run (2026-12-21, 40 games, 8 workers): 2.5 min, 972 games/hour (~1,050 once all workers are
+  busy) -> a 2,000-game round is ~2 h; 30 saved positions per game -> ~60,000 per round; all 40
+  games distinct. Black won 21 of 30 opening games and 10 of 10 empty-board games. The network has
+  never seen a one-stone board: White's first reply is spread almost evenly over 40 moves (top move
+  7-9% of the visits, a third of them 3+ points away from the center stone).
+  -- start positions changed (2026-12-21), the 40 timing games deleted. Every 4th game is an early
+  one, in turn: "reply" = center + White on a random one of the 8 neighbours (the network never
+  plays the 2nd stone, as on the web, where the book does); "balanced" = 3 or 5 random stones near
+  the center, kept if a clean 200-simulation search says |q| <= 0.2. Why balanced ones: with 2
+  stones the search has Black at about +0.57, and if one side nearly always wins, the results can't
+  teach which moves are better. Checked with run1: 22 of 22 starts different, 1.4 s each (~1 min
+  per round with 8 workers); rated again with 800 simulations, 91% are within 0.35, mean +0.08.
+  Open: round 0 (2,000 games), then compare reply_starts / balanced_starts in stats.json: White
+  should win a fair share of the balanced games.
 - **4c.** Training on self-play data: soft policy targets (cross-entropy against the visit
   distribution; train.py now takes one move index), 8 symmetries, the last 5 rounds (~10,000
   games) + ~20% Gomocup rows so early rounds don't forget; start from the best network's weights,
