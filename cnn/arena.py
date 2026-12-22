@@ -40,7 +40,7 @@ from cnn.dataset import load_split
 from cnn.evaluate import EnginePlayer, gomocup_openings, play_game
 from cnn.export_model import load_exported
 from cnn.mcts_nn import NetMCTSPlayer
-from cnn.self_play import N, balanced_start, best_model_path, file_sha256
+from cnn.self_play import N, balanced_start, best_model_path, file_sha256, finished_results
 from cnn.selfplay_report import save_report
 from cnn.threes import as_board, find_positions, judge, summary
 
@@ -156,7 +156,8 @@ def run_match(a: str, b: str, openings: list[dict], games_file: Path, pool,
               "key": {**ids, "opening": i, "a_black": black}} for i, black in wanted if (i, black) not in saved]
     started = time.time()
     with games_file.open("a", encoding="utf-8") as f:
-        for n, g in enumerate(pool.imap_unordered(_play, tasks), start=1):
+        results = finished_results(pool.imap_unordered(_play, tasks), config.ARENA_STALL_MINUTES)
+        for n, g in enumerate(results, start=1):
             saved[g["opening"], g["a_black"]] = g
             f.write(json.dumps(g) + "\n")
             f.flush()
@@ -221,7 +222,7 @@ def main() -> None:
     try:
         openings = arena_openings(config.SELFPLAY_DIR / "arena_openings.json", pool)
         tasks = [(str(m), config.SIMULATIONS, p) for m in (best, candidate) for p in positions]
-        solved = pool.map(_solve, tasks, chunksize=5)
+        solved = list(finished_results(pool.imap_unordered(_solve, tasks), config.ARENA_STALL_MINUTES))
         report["open_threes"] = {name: summary([r for r in solved if r["spec"] == str(m)])
                                  for name, m in (("best", best), ("candidate", candidate))}
         for name, s in report["open_threes"].items():

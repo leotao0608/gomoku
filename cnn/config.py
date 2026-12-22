@@ -68,6 +68,8 @@ SELFPLAY_BALANCED_STONES = (3, 5)      # stones of a balanced start (of 40 rando
 SELFPLAY_BALANCED_MAX_Q = 0.2          # even = the search's value is between -0.2 and +0.2
 SELFPLAY_BALANCED_SIMULATIONS = 200    # simulations to rate one random start (~1 in 4 is even)
 SELFPLAY_SAVE_EVERY = 50 # games per saved file: a crash loses at most this many finished games
+SELFPLAY_STALL_MINUTES = 20    # no game finished for this long = a worker process died: stop with an error
+                         # (the loop then tries again; without this it would wait forever)
 
 # training on the self-play games (train_selfplay.py)
 SELFPLAY_WINDOW = 5      # train on the last 5 rounds
@@ -81,6 +83,8 @@ SELFPLAY_BEST_DIR = Path("models/selfplay")    # best_r000.pt, ...: every accept
 SELFPLAY_RESULTS_DIR = Path("results/selfplay")   # statistics of all rounds, in git (selfplay_report.py)
 ARENA_OPENINGS = 100     # the 36 Gomocup openings + 64 balanced starts, each with both colors = 200 games
 ARENA_THRESHOLD = 0.55   # score the candidate needs to become the best network
+ARENA_STALL_MINUTES = 60 # like SELFPLAY_STALL_MINUTES; longer, because MinMax depth 6 can think for 30+ s
+                         # about one move on a crowded board
 ARENA_THREES = 200       # positions of each kind in the open-three test (threes.py)
 
 # ---------- stage 3: the AI service (ai_service/app.py) ----------

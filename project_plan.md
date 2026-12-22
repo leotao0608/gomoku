@@ -1266,6 +1266,16 @@ best -> the candidate becomes the best if it wins >= 55%.
   reproduced: their moves weren't saved).
 - **4e.** One command runs rounds unattended (overnight) and resumes where it stopped after a crash
   or a reboot; a log line per round (games, losses, win rate vs best / run1 / MinMax, tactics).
+  -- done (2026-12-22): python -m cnn.selfplay_loop --rounds 2 (about a night; --status shows what is
+  done). Runs self_play, train_selfplay and arena one after another, each in its own process; which
+  steps are done is read from the round's files, so the same command resumes anywhere. After a
+  refused candidate the best network plays new games; two refused in a row stop the loop. Ctrl+C
+  saves the finished games first. Asks Windows not to sleep while it runs (not when the lid is
+  closed). data/selfplay/loop.log: one line per step and per round.
+  A dead worker process would have made a step wait forever: now it ends with an error when no game
+  finishes for 20 min (matches: 60 min), and the loop tries a failed step once more.
+  MinMax stays at depth 6; on a crowded board (~70 stones) one of its moves can take 30 s or more.
+  Tried: two tiny real rounds, a real Ctrl+C, a killed worker. Open: rounds 1-4.
 - Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
   calls for speed; search-found VCF/VCT puzzles as 10-20% of the data; a VCF search before MCTS.
 
@@ -1276,7 +1286,7 @@ best -> the candidate becomes the best if it wins >= 55%.
 - self-play games from an empty board teach the network the early game
 
 Files: cnn/mcts_nn.py (4a), cnn/self_play.py (4b), cnn/train_selfplay.py (4c),
-cnn/arena.py + cnn/threes.py + cnn/selfplay_report.py (4d)
+cnn/arena.py + cnn/threes.py + cnn/selfplay_report.py (4d), cnn/selfplay_loop.py (4e)
 
 #### Milestones (later)
 

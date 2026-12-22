@@ -4,6 +4,7 @@ Run from the gomoku folder (venv active):
     python -m pytest cnn/tests
 """
 import json
+import multiprocessing as mp
 
 import numpy as np
 import pytest
@@ -192,3 +193,22 @@ def test_worker_processes_play_the_same_games(model_file, tmp_path):
     quiet_run(model_file, tmp_path / "two", 0, 4, OPENINGS, workers=2, save_every=10)
     one, two = load_round(tmp_path / "one"), load_round(tmp_path / "two")
     assert same_games(one, two)                     # save_part sorts each file's games by number
+
+
+def test_a_dead_worker_ends_with_an_error_instead_of_waiting_forever(model_file, tmp_path, monkeypatch):
+    """The first finished game kills one of the two workers in the middle of its game."""
+    monkeypatch.setattr(config, "SELFPLAY_STALL_MINUTES", 0.1)
+    killed = []
+
+    def kill_a_worker(line):
+        if line.startswith("game") and not killed:
+            killed.append(mp.active_children()[0])
+            killed[0].kill()
+
+    out = tmp_path / "round_000"
+    with pytest.raises(SystemExit, match="a worker process probably died"):
+        run_round(model_file, out, 0, 60, OPENINGS, workers=2, simulations=SIMS, progress=kill_a_worker)
+    saved = set(load_round(out)["game"].tolist())
+    assert killed and 0 < len(saved) < 60                      # the finished games are saved ...
+    quiet_run(model_file, out, 0, 60, OPENINGS, workers=2)
+    assert sorted(load_round(out)["game"].tolist()) == list(range(60))      # ... and only the others played

@@ -308,6 +308,26 @@ def _play_task(game: int) -> dict:
     return play_numbered_game(model, openings, round_no, game, settings)
 
 
+def finished_results(results, stall_minutes: float):
+    """
+    The results of pool.imap / imap_unordered one by one, but with an error when none comes for
+    stall_minutes. If a worker process dies, the pool starts a new one but never finishes the lost
+    game, so a plain loop over the results would wait forever.
+    """
+    if not hasattr(results, "next"):                # not from a pool: played in this process
+        yield from results
+        return
+    while True:
+        try:
+            result = results.next(timeout=stall_minutes * 60)
+        except StopIteration:
+            return
+        except mp.TimeoutError:
+            raise SystemExit(f"nothing finished for {stall_minutes:g} minutes: a worker process probably died; "
+                             f"the finished games are saved, the same command continues") from None
+        yield result
+
+
 def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, openings: list,
               workers: int = config.SELFPLAY_WORKERS, simulations: int = config.SELFPLAY_SIMULATIONS,
               save_every: int = config.SELFPLAY_SAVE_EVERY, progress=print) -> dict:
@@ -349,7 +369,7 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
                                             initargs=(str(model_path), openings, round_no, settings))
         results = pool.imap_unordered(_play_task, todo)    # in the order they finish
     try:
-        for record in results:
+        for record in finished_results(results, config.SELFPLAY_STALL_MINUTES):
             buffer.append(record)
             played += 1
             hours = (time.time() - started) / 3600
