@@ -1204,6 +1204,18 @@ best -> the candidate becomes the best if it wins >= 55%.
   best network and writes them to data/selfplay/round_NNN/ (moves, visit counts per position,
   result). 75% of games start from Gomocup openings, 25% from an empty board (book moves as now).
   Measure games/hour first (estimate: ~18 s per game per process -> ~1,500 games/hour with 8).
+  -- code done (2026-12-21), not run yet: python -m cnn.self_play --round 0 [--games 40].
+  Decided while building: every 4th game starts with only the center stone (the search plays from
+  White's first move: the book's 2nd move would make all empty-board games start the same); the
+  other games take the 36 Gomocup openings in turn; temperature counts the 10 moves from the start
+  position (else long openings would get none). A game's start and seed depend only on its number,
+  so it plays the same in any process. The main process saves every 50 finished games
+  (part_NNNN.npz, written under another name and then renamed); the same command resumes; Ctrl+C
+  saves first; round.json refuses a resume with another model (SHA-256) or other settings.
+  stats.json: games/hour, Black / White / draws (empty-board vs opening starts), distinct games.
+  load_round / position_moves / visit_distribution read the data back (for 4c). 10 tests (tiny
+  network): legal games, targets, values, forced moves, seeds, resume, 2 processes = 1 process.
+  Open: run 40 games to measure games/hour, then round 0 (2,000 games).
 - **4c.** Training on self-play data: soft policy targets (cross-entropy against the visit
   distribution; train.py now takes one move index), 8 symmetries, the last 5 rounds (~10,000
   games) + ~20% Gomocup rows so early rounds don't forget; start from the best network's weights,

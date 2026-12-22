@@ -56,7 +56,14 @@ SEARCH_THREADS = 4       # torch threads while searching (measured: 4-8 is faste
 SELFPLAY_NOISE = 0.25    # root priors = 75% network + 25% Dirichlet noise (AlphaZero's 0.25)
 SELFPLAY_ALPHA = 0.25    # Dirichlet alpha: ~10 / number of root children (MAX_CHILDREN = 40). Small alpha
                          # = the noise lands on a few moves; AlphaZero: 0.3 chess (~35 moves), 0.03 Go (~250)
-SELFPLAY_TEMP_MOVES = 10 # the first 10 moves of a game: picked in proportion to visits; then the most visited
+SELFPLAY_TEMP_MOVES = 10 # the first 10 moves after the start position: picked in proportion to visits; then
+                         # the most visited (counted from the start, so long Gomocup openings get them too)
+SELFPLAY_DIR = Path("data/selfplay")   # round_000/, round_001/, ... written by self_play.py
+SELFPLAY_GAMES = 2000    # games per round
+SELFPLAY_WORKERS = 8     # processes playing at once, 1 torch thread each (12 cores / 16 threads, 16 GB)
+SELFPLAY_SIMULATIONS = 400
+SELFPLAY_EMPTY_EVERY = 4 # every 4th game starts from an empty board (25%), the rest from Gomocup openings
+SELFPLAY_SAVE_EVERY = 50 # games per saved file: a crash loses at most this many finished games
 
 # ---------- stage 3: the AI service (ai_service/app.py) ----------
 SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
