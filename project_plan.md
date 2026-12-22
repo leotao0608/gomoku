@@ -1250,6 +1250,20 @@ best -> the candidate becomes the best if it wins >= 55%.
   simulations, no noise): >= 55% -> new best. Also every round: vs run1 and vs MinMax depth 6
   (progress over time), and a small tactics test of known weak spots, starting with "an open three
   on each side, AI to move" (it must make its open four or defend; seen in games 2026-12-14).
+  -- done (2026-12-22): python -m cnn.arena --round 0 (8 processes, ~40 min; the same command resumes).
+  Openings: the 36 Gomocup ones + 64 balanced starts, made once and kept for every round. An
+  accepted network is saved as models/selfplay/best_rNNN.pt, never overwritten; self_play.py,
+  train_selfplay.py and arena.py use the newest one from an earlier round (run1 if there is none).
+  cnn/threes.py: 200 "race" (both sides have an open three) + 200 "defend" positions (only the
+  opponent has one, building my own three is tempting) from Gomocup val + test games.
+  cnn/selfplay_report.py collects the numbers of every round in results/selfplay/ (rounds.csv for
+  graphs, rounds.json with everything), in git because data/ isn't. arena.py runs it at the end.
+  -- round 0 result: candidate_r000 beat run1 117-80-3 = 59.2% +- 5.8% (~65 Elo) -> accepted as
+  best_r000. Balanced openings 63.3% +- 7.0%, Gomocup ones 52.1% +- 9.8%. vs MinMax depth 6: 64-8
+  (run1: 68-4; that difference can be chance). Open threes, run1 -> candidate: race won at once
+  193 -> 195 of 200, no blunders; defend 4 -> 4 blunders of 200. So with 400 simulations simple open
+  threes are mostly handled; the games lost on 2026-12-14 probably had something harder (not
+  reproduced: their moves weren't saved).
 - **4e.** One command runs rounds unattended (overnight) and resumes where it stopped after a crash
   or a reboot; a log line per round (games, losses, win rate vs best / run1 / MinMax, tactics).
 - Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
@@ -1261,7 +1275,8 @@ best -> the candidate becomes the best if it wins >= 55%.
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
-Files: cnn/mcts_nn.py (4a), cnn/self_play.py (4b), cnn/train_selfplay.py (4c)
+Files: cnn/mcts_nn.py (4a), cnn/self_play.py (4b), cnn/train_selfplay.py (4c),
+cnn/arena.py + cnn/threes.py + cnn/selfplay_report.py (4d)
 
 #### Milestones (later)
 

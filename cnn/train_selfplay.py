@@ -42,7 +42,7 @@ import torch.nn.functional as F
 from cnn import config
 from cnn.dataset import BLACK, CELLS, N, SWAP_COLORS, WHITE, load_split, transform_board
 from cnn.export_model import load_exported
-from cnn.self_play import load_round
+from cnn.self_play import best_model_path, load_round
 from cnn.train import evaluate, subset, value_loss
 
 
@@ -291,7 +291,7 @@ def load_window(selfplay_dir: Path, rounds: list[int], min_games: int = 0,
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train a candidate network on self-play games.")
     parser.add_argument("--round", type=int, required=True, help="the newest round to train on")
-    parser.add_argument("--model", type=Path, default=config.SERVE_MODEL, help="start from this network (the best one)")
+    parser.add_argument("--model", type=Path, default=None, help="default: the best network before this round")
     parser.add_argument("--window", type=int, default=config.SELFPLAY_WINDOW, help="number of rounds to train on")
     parser.add_argument("--epochs", type=int, default=config.SELFPLAY_EPOCHS)
     parser.add_argument("--lr", type=float, default=config.SELFPLAY_LR)
@@ -308,7 +308,7 @@ def main() -> None:
                                             min_games=0 if args.partial else config.SELFPLAY_GAMES)
     gomocup_train = load_split(config.DATASET_DIR / "train.npz")
     gomocup_val = subset(load_split(config.DATASET_DIR / "val.npz"), config.SELFPLAY_GOMOCUP_VAL, config.SEED)
-    train_candidate(args.model, train_rows, held_out_rows, gomocup_train, gomocup_val,
+    train_candidate(args.model or best_model_path(args.round), train_rows, held_out_rows, gomocup_train, gomocup_val,
                     out_dir=args.out or config.SELFPLAY_DIR / f"round_{args.round:03d}",
                     name=f"candidate_r{args.round:03d}", epochs=args.epochs, lr=args.lr,
                     info={"rounds": rounds, "lr": args.lr})

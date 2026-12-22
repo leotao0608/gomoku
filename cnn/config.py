@@ -76,6 +76,13 @@ SELFPLAY_EPOCHS = 4
 SELFPLAY_LR = 3e-4       # smaller than LR (1e-3): the network is already trained, only adjust it
 SELFPLAY_GOMOCUP_VAL = 5000    # Gomocup val rows measured after every epoch
 
+# candidate vs best (arena.py)
+SELFPLAY_BEST_DIR = Path("models/selfplay")    # best_r000.pt, ...: every accepted network, never overwritten
+SELFPLAY_RESULTS_DIR = Path("results/selfplay")   # statistics of all rounds, in git (selfplay_report.py)
+ARENA_OPENINGS = 100     # the 36 Gomocup openings + 64 balanced starts, each with both colors = 200 games
+ARENA_THRESHOLD = 0.55   # score the candidate needs to become the best network
+ARENA_THREES = 200       # positions of each kind in the open-three test (threes.py)
+
 # ---------- stage 3: the AI service (ai_service/app.py) ----------
 SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
 SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (~0.5 s on one server vCPU)

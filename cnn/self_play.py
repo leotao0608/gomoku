@@ -167,6 +167,12 @@ def play_game(model, start: list[tuple[int, int]], seed: int, simulations: int =
 
 # ---------- files ----------
 
+def best_model_path(round_no: int, best_dir: Path = config.SELFPLAY_BEST_DIR) -> Path:
+    """The best network when round `round_no` starts: the newest one accepted in an earlier round, else run1."""
+    earlier = [p for p in sorted(best_dir.glob("best_r*.pt")) if int(p.stem.removeprefix("best_r")) < round_no]
+    return earlier[-1] if earlier else config.SERVE_MODEL
+
+
 def save_part(path: Path, games: list[dict]) -> None:
     """
     Write finished games to one .npz file (numpy arrays; variable-length lists are stored flat plus
@@ -350,7 +356,8 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
             rate = played / hours
             winner = {BLACK: "Black wins", WHITE: "White wins", 0: "draw"}[record["winner"]]
             progress(f"game {record['game']:5d} ({played}/{len(todo)}): {record['kind']:8s} "
-                     f"{len(record['moves']):3d} stones, {winner:10s} | {rate:5.0f} games/hour, about {(len(todo) - played) / rate * 60:4.0f} min left")
+                     f"{len(record['moves']):3d} stones, {winner:10s} | {rate:5.0f} games/hour, "
+                     f"about {(len(todo) - played) / rate * 60:4.0f} min left")
             if len(buffer) >= save_every:
                 flush()
     except KeyboardInterrupt:
@@ -376,13 +383,14 @@ def run_round(model_path: Path, round_dir: Path, round_no: int, games: int, open
 def main() -> None:
     parser = argparse.ArgumentParser(description="Self-play: the network plays itself, positions are saved.")
     parser.add_argument("--round", type=int, required=True, help="round number: data goes to round_NNN/")
-    parser.add_argument("--model", type=Path, default=config.SERVE_MODEL, help="exported model (export_model.py)")
+    parser.add_argument("--model", type=Path, default=None, help="default: the best network before this round")
     parser.add_argument("--games", type=int, default=config.SELFPLAY_GAMES)
     parser.add_argument("--workers", type=int, default=config.SELFPLAY_WORKERS)
     parser.add_argument("--simulations", type=int, default=config.SELFPLAY_SIMULATIONS)
     parser.add_argument("--save-every", type=int, default=config.SELFPLAY_SAVE_EVERY)
     parser.add_argument("--out", type=Path, default=config.SELFPLAY_DIR)
     args = parser.parse_args()
+    args.model = args.model or best_model_path(args.round)
 
     from cnn.evaluate import gomocup_openings
     records = [json.loads(line) for line in config.RECORDS.open(encoding="utf-8")]
