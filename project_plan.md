@@ -1225,12 +1225,27 @@ best -> the candidate becomes the best if it wins >= 55%.
   stones the search has Black at about +0.57, and if one side nearly always wins, the results can't
   teach which moves are better. Checked with run1: 22 of 22 starts different, 1.4 s each (~1 min
   per round with 8 workers); rated again with 800 simulations, 91% are within 0.35, mean +0.08.
-  Open: round 0 (2,000 games), then compare reply_starts / balanced_starts in stats.json: White
-  should win a fair share of the balanced games.
+  -- round 0 done (2026-12-22): 2,000 games in 2 h 55 min (686/hour), 70,105 positions, 29 copies.
+  Black / White / draws: openings 725 / 753 / 22, reply 206 / 43 / 1, balanced 161 / 87 / 2 (Black
+  65% +- 6 of the decided ones: could be filtered more tightly, but White wins enough to learn from).
 - **4c.** Training on self-play data: soft policy targets (cross-entropy against the visit
   distribution; train.py now takes one move index), 8 symmetries, the last 5 rounds (~10,000
   games) + ~20% Gomocup rows so early rounds don't forget; start from the best network's weights,
   a fixed number of epochs per round.
+  -- code done (2026-12-21): python -m cnn.train_selfplay --round 0 (its own script; train.py is
+  unchanged). Writes candidate.pt (same format as models/run1.pt) and train_log.jsonl into the
+  round's folder; the start network is never changed. Refuses an unfinished round (--partial).
+  Value target for 8 positions per game, as in stage 1 (a game's positions share one result);
+  exact copies of a game are used once; 5% of the games are held out, the same ones in every later
+  round; the epoch with the lowest held-out loss is saved. 4 epochs, learning rate 3e-4 -> 1e-5
+  (to tune: look at the held-out loss per epoch). 12 tests.
+  Trial on 1,500 games, 1 epoch, 2 threads while round 0 was running: 90 s; held-out gap to the
+  search 0.642 -> 0.596, value error 0.726 -> 0.709, Gomocup top1 0.517 -> 0.512.
+  -- candidate_r000 trained (2026-12-22), 4 epochs in ~4 min; on 86 held-out games, before -> after:
+  gap to the search 0.646 -> 0.574, top1 0.523 -> 0.535, value error 0.754 -> 0.720, right winner
+  0.700 -> 0.711; Gomocup top1 0.517 -> 0.509 (little forgotten). No overfitting. Epochs 3 and 4 are
+  almost equal, but the learning rate is near its minimum by then, so that doesn't show it has
+  learned all it can: if 4d finds no gain, try a higher learning rate or more epochs first.
 - **4d.** Evaluation per round: candidate vs best, 200 games (100 openings x both colors, 400
   simulations, no noise): >= 55% -> new best. Also every round: vs run1 and vs MinMax depth 6
   (progress over time), and a small tactics test of known weak spots, starting with "an open three
@@ -1246,7 +1261,7 @@ best -> the candidate becomes the best if it wins >= 55%.
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
-Files: cnn/self_play.py (4b), changes in cnn/mcts_nn.py (4a) and cnn/train.py (4c)
+Files: cnn/mcts_nn.py (4a), cnn/self_play.py (4b), cnn/train_selfplay.py (4c)
 
 #### Milestones (later)
 

@@ -69,6 +69,13 @@ SELFPLAY_BALANCED_MAX_Q = 0.2          # even = the search's value is between -0
 SELFPLAY_BALANCED_SIMULATIONS = 200    # simulations to rate one random start (~1 in 4 is even)
 SELFPLAY_SAVE_EVERY = 50 # games per saved file: a crash loses at most this many finished games
 
+# training on the self-play games (train_selfplay.py)
+SELFPLAY_WINDOW = 5      # train on the last 5 rounds
+SELFPLAY_GOMOCUP_SHARE = 0.2   # share of Gomocup rows in the mix, against forgetting stage 1
+SELFPLAY_EPOCHS = 4
+SELFPLAY_LR = 3e-4       # smaller than LR (1e-3): the network is already trained, only adjust it
+SELFPLAY_GOMOCUP_VAL = 5000    # Gomocup val rows measured after every epoch
+
 # ---------- stage 3: the AI service (ai_service/app.py) ----------
 SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
 SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (~0.5 s on one server vCPU)
