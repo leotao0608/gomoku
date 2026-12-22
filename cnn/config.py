@@ -52,6 +52,12 @@ FPU_REDUCTION = 0.2      # an unvisited move starts at (parent's value - this)
 MAX_CHILDREN = 40        # keep only the most likely moves by prior (forced moves are always kept)
 SEARCH_THREADS = 4       # torch threads while searching (measured: 4-8 is faster than 12)
 
+# ---------- stage 4: self-play (only self-play uses these; the web AI and the arena play without) ----------
+SELFPLAY_NOISE = 0.25    # root priors = 75% network + 25% Dirichlet noise (AlphaZero's 0.25)
+SELFPLAY_ALPHA = 0.25    # Dirichlet alpha: ~10 / number of root children (MAX_CHILDREN = 40). Small alpha
+                         # = the noise lands on a few moves; AlphaZero: 0.3 chess (~35 moves), 0.03 Go (~250)
+SELFPLAY_TEMP_MOVES = 10 # the first 10 moves of a game: picked in proportion to visits; then the most visited
+
 # ---------- stage 3: the AI service (ai_service/app.py) ----------
 SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
 SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (~0.5 s on one server vCPU)

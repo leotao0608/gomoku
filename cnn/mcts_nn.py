@@ -18,6 +18,14 @@ Signs (the usual source of bugs): every value is from ONE player's point of view
 Use it like the players in evaluate.py:
     player = NetMCTSPlayer(load_model(path))
     move = player.choose(board)          # (row, col); board is not changed
+
+Self-play (stage 4) adds two kinds of randomness, both OFF by default (then the moves are exactly as before):
+- noise: mixes random Dirichlet noise into the ROOT's priors, so the search sometimes tries a move the
+  network gives almost nothing (otherwise it would only ever confirm what the network already thinks)
+- temperature_moves: for the first moves of a game, the move is drawn in proportion to the visit counts
+  instead of always the most visited one, so games don't all go the same way
+    player = NetMCTSPlayer(model, noise=config.SELFPLAY_NOISE, temperature_moves=config.SELFPLAY_TEMP_MOVES,
+                           seed=1)       # the same seed plays the same game again
 """
 import math
 import time
@@ -63,12 +71,17 @@ def copy_board(board: Board) -> Board:
 
 class MCTS:
     def __init__(self, model: GomokuNet, simulations: int = config.SIMULATIONS, c_puct: float = config.C_PUCT,
-                 fpu_reduction: float = config.FPU_REDUCTION, max_children: int = config.MAX_CHILDREN) -> None:
+                 fpu_reduction: float = config.FPU_REDUCTION, max_children: int = config.MAX_CHILDREN,
+                 noise: float = 0.0, alpha: float = config.SELFPLAY_ALPHA,
+                 rng: np.random.Generator | None = None) -> None:
         self.model = model.eval()
         self.simulations = simulations
         self.c_puct = c_puct
         self.fpu_reduction = fpu_reduction
         self.max_children = max_children
+        self.noise = noise                          # weight of the root noise; 0 = none
+        self.alpha = alpha
+        self.rng = rng if rng is not None else np.random.default_rng()
         self.network_calls = 0
 
     # ---------- the network ----------
@@ -166,10 +179,23 @@ class MCTS:
         root = Node()
         self.expand(root, b)
         root.n = 1
+        if self.noise > 0 and root.expanded and len(root.moves) > 1:
+            self.add_noise(root)
         if root.terminal is None:
             for _ in range(self.simulations):
                 self.simulate(root, b)
         return root
+
+
+    def add_noise(self, root: Node) -> None:
+        """
+        root.priors = (1 - noise) * priors + noise * Dirichlet(alpha, ..., alpha).
+        A Dirichlet sample is a random probability distribution over the children (sums to 1); with a small
+        alpha most of it lands on a few random moves, which then get a real chance to be searched.
+        Only at the root: deeper nodes keep the network's priors.
+        """
+        d = self.rng.dirichlet(np.full(len(root.moves), self.alpha))
+        root.priors = (1 - self.noise) * root.priors + self.noise * d
 
 
 def forced_move(board: Board, priors_of=None) -> tuple[int, int] | None:
@@ -191,25 +217,35 @@ class NetMCTSPlayer:
     """Plays the most visited move after a search (forced moves without searching)."""
 
     def __init__(self, model: GomokuNet, simulations: int = config.SIMULATIONS, threads: int = config.SEARCH_THREADS,
-                 **search_args) -> None:
+                 temperature_moves: int = 0, seed: int | None = None, **search_args) -> None:
         torch.set_num_threads(threads)
-        self.mcts = MCTS(model, simulations=simulations, **search_args)
+        self.rng = np.random.default_rng(seed)     # one generator for the noise and the temperature
+        self.mcts = MCTS(model, simulations=simulations, rng=self.rng, **search_args)
+        self.temperature_moves = temperature_moves  # before this many stones: draw the move by visits
         self.name = f"netmcts:{simulations}"
-        self.last = {}                              # info about the last move, for play.py
+        self.last = {}                              # info about the last move, for play.py and self-play
 
     def choose(self, board: Board) -> tuple[int, int]:
         t0 = time.perf_counter()
         forced = forced_move(board, priors_of=lambda b: self.mcts.evaluate(b)[0])
         if forced is not None:
-            self.last = {"move": forced, "forced": True, "seconds": time.perf_counter() - t0}
+            cell = forced[0] * N + forced[1]
+            self.last = {"move": forced, "forced": True, "seconds": time.perf_counter() - t0,
+                         "visit_moves": np.array([cell]), "visit_counts": np.array([1])}
             return forced
         root = self.mcts.search(board)
-        i = int(np.argmax(root.child_n))           # most visits; ties: the higher prior
+        if len(board.history) < self.temperature_moves:
+            # temperature 1: a move searched twice as often is twice as likely to be played
+            i = int(self.rng.choice(len(root.moves), p=root.child_n / root.child_n.sum()))
+        else:
+            i = int(np.argmax(root.child_n))       # most visits; ties: the higher prior
         move = divmod(int(root.moves[i]), N)
         self.last = {
             "move": move, "forced": False, "seconds": time.perf_counter() - t0,
             "visits": int(root.child_n[i]), "simulations": int(root.child_n.sum()),
             "q": float(root.child_w[i] / max(root.child_n[i], 1)),     # this player's expected result, -1..1
             "prior": float(root.priors[i]),
+            # the whole visit distribution: self-play saves it as the policy target (cells + counts)
+            "visit_moves": root.moves.copy(), "visit_counts": root.child_n.copy(),
         }
         return move

@@ -1176,12 +1176,46 @@ After 7f: PostgreSQL (save games), accounts, online PvP (old plan in docs/web_pl
 After the first online version; a new model goes online by replacing models/run1.pt -> models/runN.pt
 and restarting the AI service.
 
-- MCTS + CNN plays itself, 200-400 simulations per move
-- 70-80% of games start from Gomocup openings, 20-30% from an empty board
-- Dirichlet noise at the root, temperature 1 for the first ~10 moves
-- labels: policy = MCTS visit counts (soft); value = result (maybe blended with search eval)
-- train on recent self-play games + some Gomocup data; new network must beat old one >= 55% to replace it
-- add search-found VCF/VCT puzzles as 10-20% of the data
+Decisions (2026-12-21): straight to self-play (no threat check / VCF search first); run on the
+laptop (i5-12500H: 12 cores / 16 threads, 16 GB); keep the network size (ResNet 4 blocks x 32
+filters, start from run1); 2,000 games per round, train on the last 5 rounds; a flat 400
+simulations per move. Value target = the game result (standard AlphaZero; blending in the search's
+estimate stays an idea for later).
+
+models/run1.pt is never overwritten or deleted (it's the stage 1 baseline, compared at the end):
+every accepted network is saved as its own file (models/selfplay/best_rNNN.pt), so any two can be
+played against each other later.
+
+One round: the best network plays itself -> save every position (board, the search's visit
+counts as the policy target, the result as the value target) -> train a candidate -> candidate vs
+best -> the candidate becomes the best if it wins >= 55%.
+
+- **4a.** Search for self-play: temperature (the first 10 moves are picked in proportion to the
+  visit counts, then the most visited) and Dirichlet noise at the root (alpha 0.25, weight 0.25:
+  to tune), so the search sometimes tries moves the network ignores. Self-play only: the web AI and
+  the arena play without them. Tests: same seed = same game; noise off = today's moves.
+  -- done (2026-12-21): MCTS(noise=, alpha=, rng=) and NetMCTSPlayer(temperature_moves=, seed=);
+  settings SELFPLAY_NOISE / SELFPLAY_ALPHA / SELFPLAY_TEMP_MOVES in cnn/config.py. alpha is ~10 /
+  the number of root children: the root keeps only the 40 most likely moves (MAX_CHILDREN), so 0.25
+  (like AlphaZero's 0.3 for chess's ~35 moves), not Go's 0.03 for ~250. player.last now also has
+  the whole visit distribution (visit_moves, visit_counts; a forced move = just that move) for 4b.
+  6 new tests (off = no random numbers drawn at all; same seed = same game; noise only at the root).
+- **4b.** cnn/self_play.py: 8 worker processes (1 torch thread each), each plays games with the
+  best network and writes them to data/selfplay/round_NNN/ (moves, visit counts per position,
+  result). 75% of games start from Gomocup openings, 25% from an empty board (book moves as now).
+  Measure games/hour first (estimate: ~18 s per game per process -> ~1,500 games/hour with 8).
+- **4c.** Training on self-play data: soft policy targets (cross-entropy against the visit
+  distribution; train.py now takes one move index), 8 symmetries, the last 5 rounds (~10,000
+  games) + ~20% Gomocup rows so early rounds don't forget; start from the best network's weights,
+  a fixed number of epochs per round.
+- **4d.** Evaluation per round: candidate vs best, 200 games (100 openings x both colors, 400
+  simulations, no noise): >= 55% -> new best. Also every round: vs run1 and vs MinMax depth 6
+  (progress over time), and a small tactics test of known weak spots, starting with "an open three
+  on each side, AI to move" (it must make its open four or defend; seen in games 2026-12-14).
+- **4e.** One command runs rounds unattended (overnight) and resumes where it stopped after a crash
+  or a reboot; a log line per round (games, losses, win rate vs best / run1 / MinMax, tactics).
+- Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
+  calls for speed; search-found VCF/VCT puzzles as 10-20% of the data; a VCF search before MCTS.
 
 #### Early game (Gomocup openings never show the first moves)
 
@@ -1189,7 +1223,7 @@ and restarting the AI service.
 - search covers early positions before the network knows them
 - self-play games from an empty board teach the network the early game
 
-Files (later): cnn/self_play.py
+Files: cnn/self_play.py (4b), changes in cnn/mcts_nn.py (4a) and cnn/train.py (4c)
 
 #### Milestones (later)
 
@@ -1200,16 +1234,3 @@ Files (later): cnn/self_play.py
   small VCF search before MCTS
 - **9.** (optional) ONNX + C++ MCTS gives the same moves, faster
 
-#### thoughts
-
-for ai training, in order to train ai to spot weeknesses, when creating chess data we can make one of the ai play moves that's not the best choice, or even write a function that detects the lose move(if we don't play there, then we would loose instantly(opponent will play there and win))...
-
-playing a random move some of the time = epsilon-greedy, adds variety to the data
-
-make special training data where you can win by playing one correct step or two steps, to train the model to play the winning step. Add weights as well.
-
-3 Or use the search's evaluation score as the value target instead of the final result. (try to balence these two)
-
-An optional shortcut for step 1: Gomocup publishes game records from very strong engines. Training first on those gives a much stronger starting network than games between your own early engines.
-
-Better labels: soft targets, not just the best move. Positions often have 2–3 equally good moves

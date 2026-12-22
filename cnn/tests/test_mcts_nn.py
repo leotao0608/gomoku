@@ -185,3 +185,97 @@ def test_self_play_game_is_legal():
     winner, moves = play_game(p, p, [(7, 7), (7, 8), (8, 7)])
     assert winner in ("black", "white", "tie")
     assert len(set(moves)) == len(moves)
+
+
+# ---------- self-play randomness (stage 4): root noise + temperature ----------
+
+class NoRandom:
+    """A random generator that must never be used: proves that 'off' means no randomness at all."""
+
+    def dirichlet(self, *args, **kwargs):
+        raise AssertionError("noise was used although it is off")
+
+    def choice(self, *args, **kwargs):
+        raise AssertionError("temperature was used although it is off")
+
+
+def small_net():
+    torch.manual_seed(0)
+    return GomokuNet(filters=8, blocks=1)
+
+
+def play_moves(player, start, count):
+    """`count` moves of the player against itself from `start`; the list of moves played."""
+    b = board_from(start)
+    played = []
+    for _ in range(count):
+        m = player.choose(b)
+        b.play(m)
+        played.append(m)
+    return played
+
+
+def test_off_by_default_means_no_randomness():
+    m = MCTS(FakeNet(peaked((6, 6))), simulations=20, rng=NoRandom())
+    m.search(board_from(QUIET))                              # would raise if the noise were drawn
+    p = NetMCTSPlayer(small_net(), simulations=20)
+    p.rng = p.mcts.rng = NoRandom()
+    play_moves(p, QUIET, 3)                                  # ... or a move were drawn by temperature
+
+
+def test_off_plays_exactly_as_before():
+    net = small_net()
+    before = play_moves(NetMCTSPlayer(net, simulations=20), QUIET, 4)
+    off = play_moves(NetMCTSPlayer(net, simulations=20, noise=0.0, temperature_moves=0, seed=123), QUIET, 4)
+    assert off == before
+
+
+def test_noise_mixes_into_the_root_priors_only():
+    clean = MCTS(FakeNet(peaked((6, 6))), simulations=10).search(board_from(QUIET))
+    noisy_mcts = MCTS(FakeNet(peaked((6, 6))), simulations=10, noise=0.25, rng=np.random.default_rng(0))
+    noisy = noisy_mcts.search(board_from(QUIET))
+    assert noisy.priors.sum() == pytest.approx(1.0)          # still a probability distribution
+    assert not np.allclose(noisy.priors, clean.priors)
+    assert np.all(noisy.priors >= 0.75 * clean.priors - 1e-12)   # 75% of the network's prior is kept
+    child = next(c for c in noisy.children if c is not None and c.expanded)
+    child_clean = MCTS(FakeNet(peaked((6, 6))), simulations=1)
+    reference = Node()
+    b = board_from(QUIET)
+    b.play(divmod(int(noisy.moves[noisy.children.index(child)]), N))
+    child_clean.expand(reference, b)
+    assert np.allclose(child.priors, reference.priors)       # deeper nodes: the network's priors, no noise
+
+
+def test_same_seed_same_game_other_seed_other_game():
+    net = small_net()
+
+    def game(seed):
+        p = NetMCTSPlayer(net, simulations=20, noise=0.25, temperature_moves=10, seed=seed)
+        return play_moves(p, QUIET, 6)
+
+    assert game(7) == game(7)
+    assert len({tuple(game(s)) for s in range(5)}) > 1       # different seeds: not all the same game
+
+
+def test_temperature_draws_only_searched_moves_then_stops():
+    net = small_net()
+    for seed in range(5):
+        p = NetMCTSPlayer(net, simulations=20, temperature_moves=len(QUIET) + 1, seed=seed)
+        b = board_from(QUIET)
+        m = p.choose(b)                                      # 4 stones < 5: drawn by visits
+        drawn = dict(zip(p.last["visit_moves"].tolist(), p.last["visit_counts"].tolist()))
+        assert drawn[m[0] * N + m[1]] > 0                    # never a move the search didn't visit
+    b.play(m)
+    after = NetMCTSPlayer(net, simulations=20, temperature_moves=len(QUIET) + 1, seed=0)
+    greedy = NetMCTSPlayer(net, simulations=20)
+    assert after.choose(b) == greedy.choose(b)               # 5 stones: back to the most visited move
+
+
+def test_visit_distribution_is_kept_for_training():
+    p = NetMCTSPlayer(FakeNet(peaked((6, 6))), simulations=30)
+    p.choose(board_from(QUIET))
+    assert p.last["visit_counts"].sum() == 30                # every simulation went through one root child
+    assert len(p.last["visit_moves"]) == len(p.last["visit_counts"])
+    p.choose(board_from(FOUR))                               # forced: the target is the forced move only
+    assert p.last["forced"] and p.last["visit_counts"].tolist() == [1]
+    assert divmod(int(p.last["visit_moves"][0]), N) == p.last["move"]
