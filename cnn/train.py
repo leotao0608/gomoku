@@ -8,13 +8,16 @@ Run from the gomoku folder (venv active), after dataset.py:
         time 100 batches before a full run
     python -m cnn.train                      full run (all numbers from config.py)
     python -m cnn.train --resume             continue an interrupted run from last.pt
+    python -m cnn.train --filters 64 --out data/checkpoints/run2_4x64
+        another network size (the default is config.py's); --resume --out ... continues it: the size
+        is read from last.pt. An existing run is never overwritten: a new one needs its own --out
 
 loss = weighted policy cross-entropy (with label smoothing over the LEGAL points)
      + VALUE_WEIGHT * value MSE (only rows with value_mask)
 Weight decay in Adam is the L2 term.
 Every epoch: val metrics are printed and appended to log.jsonl; last.pt is saved (for --resume),
 best.pt when the val policy loss improves. Stops early after EARLY_STOP_PATIENCE epochs without
-improvement.
+improvement. While it runs, Windows is asked not to go to sleep.
 """
 import argparse
 import json
@@ -30,6 +33,7 @@ from torch.utils.data import DataLoader
 from cnn import config
 from cnn.dataset import GomokuDataset, load_split
 from cnn.model import MASKED, GomokuNet, count_parameters
+from cnn.selfplay_loop import keep_awake
 
 
 # ---------- losses ----------
@@ -119,9 +123,10 @@ def subset(rows: dict[str, np.ndarray], n: int | None, seed: int) -> dict[str, n
     return {key: value[index] for key, value in rows.items()}
 
 
-def config_snapshot() -> dict:
-    """All UPPER_CASE numbers of config.py, saved with every checkpoint."""
-    return {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(config).items() if k.isupper()}
+def config_snapshot(filters: int = config.FILTERS, blocks: int = config.BLOCKS) -> dict:
+    """All UPPER_CASE numbers of config.py + this run's network size, saved with every checkpoint."""
+    numbers = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(config).items() if k.isupper()}
+    return {**numbers, "FILTERS": filters, "BLOCKS": blocks}
 
 
 # ---------- main ----------
@@ -135,31 +140,39 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("data/checkpoints/run1"))
     parser.add_argument("--resume", action="store_true", help="continue from <out>/last.pt")
     parser.add_argument("--workers", type=int, default=0, help="DataLoader worker processes")
+    parser.add_argument("--filters", type=int, default=config.FILTERS, help="network width (--resume: from last.pt)")
+    parser.add_argument("--blocks", type=int, default=config.BLOCKS, help="network depth (--resume: from last.pt)")
     args = parser.parse_args()
 
-    torch.manual_seed(config.SEED)
+    ckpt, start_epoch, best, bad_epochs = None, 0, math.inf, 0
+    if args.resume:
+        ckpt = torch.load(args.out / "last.pt", weights_only=False)
+        start_epoch, best, bad_epochs = ckpt["epoch"] + 1, ckpt["best"], ckpt["bad_epochs"]
+        args.filters, args.blocks = ckpt["config"]["FILTERS"], ckpt["config"]["BLOCKS"]
+        print(f"resumed after epoch {ckpt['epoch']}")
+    elif (args.out / "last.pt").exists():
+        raise SystemExit(f"{args.out} already holds a training run: add --resume to continue it, "
+                         f"or choose another folder with --out")
+
+    keep_awake(True)                                # Windows forgets it when the program ends
+    torch.manual_seed(config.SEED + start_epoch)    # resumed: not the shuffle of epoch 0 once more
     train_rows = subset(load_split(config.DATASET_DIR / "train.npz"), args.subset, config.SEED)
     val_rows = subset(load_split(config.DATASET_DIR / "val.npz"), args.val_subset, config.SEED)
     loader = DataLoader(GomokuDataset(train_rows, augment=True), batch_size=config.BATCH,
                         shuffle=True, num_workers=args.workers, drop_last=True)
     steps_per_epoch = len(loader) if args.max_batches is None else min(len(loader), args.max_batches)
 
-    model = GomokuNet()
+    model = GomokuNet(filters=args.filters, blocks=args.blocks)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.LR, weight_decay=config.WEIGHT_DECAY)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=args.epochs * steps_per_epoch, eta_min=config.LR_MIN)
-    start_epoch, best, bad_epochs = 0, math.inf, 0
-
     args.out.mkdir(parents=True, exist_ok=True)
-    if args.resume:
-        ckpt = torch.load(args.out / "last.pt", weights_only=False)
+    if ckpt is not None:
         model.load_state_dict(ckpt["model"])
         optimizer.load_state_dict(ckpt["optimizer"])
         scheduler.load_state_dict(ckpt["scheduler"])
-        start_epoch, best, bad_epochs = ckpt["epoch"] + 1, ckpt["best"], ckpt["bad_epochs"]
-        print(f"resumed after epoch {ckpt['epoch']}")
 
-    print(f"{count_parameters(model):,} parameters ({config.BLOCKS} blocks x {config.FILTERS} filters), "
+    print(f"{count_parameters(model):,} parameters ({args.blocks} blocks x {args.filters} filters), "
           f"{len(train_rows['policy']):,} train rows, {len(val_rows['policy']):,} val rows, "
           f"{steps_per_epoch} batches/epoch, {torch.get_num_threads()} threads")
 
@@ -220,7 +233,7 @@ def main() -> None:
                                   **{"val_" + k: v for k, v in val.items()}}) + "\n")
         ckpt = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                 "scheduler": scheduler.state_dict(), "epoch": epoch, "best": best,
-                "bad_epochs": bad_epochs, "config": config_snapshot(), "val": val}
+                "bad_epochs": bad_epochs, "config": config_snapshot(args.filters, args.blocks), "val": val}
         torch.save(ckpt, args.out / "last.pt")
         if improved:
             torch.save(ckpt, args.out / "best.pt")

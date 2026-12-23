@@ -1295,6 +1295,11 @@ best -> the candidate becomes the best if it wins >= 55%.
     simulations (60.5% +- 6.3%), but the same time spent on 1,600 simulations is much better (averaging
     scores 35.3% +- 6.2%). Only varying the orientation: no gain (50.0% +- 6.5%).
   - Lesson: compare networks with equal time, not only with equal simulations.
+  - Next trial: a wider network, 4x64 (414,570 weights, 2.2x the time per position), from scratch like
+    the 4x32: first Gomocup (python -m cnn.train --filters 64 --out data/checkpoints/run2_4x64, ~13 h),
+    then self-play rounds 0-2 (train_selfplay.py, 8 epochs, ~1.5 h). Go on after the first step only if
+    it is clearly better than run1 (val policy loss 1.692, top1 51.1%); switch to it only if it beats
+    the 4x32 trained for 8 epochs with equal time per move.
 - Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
   calls for speed; search-found VCF/VCT puzzles as 10-20% of the data; a VCF search before MCTS.
 
