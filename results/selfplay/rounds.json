@@ -215,6 +215,472 @@
     "accepted": true,
     "finished": "2026-12-22 01:09:27"
    }
+  },
+  {
+   "round": 1,
+   "settings": {
+    "model": "models\\selfplay\\best_r000.pt",
+    "model_sha256": "373a159c1605faf4355f7c9c6e18abb1ec929e1b3bdc4cd15e58bbd713d56e20",
+    "early_every": 4,
+    "balanced_stones": [
+     3,
+     5
+    ],
+    "balanced_max_q": 0.2,
+    "balanced_simulations": 200,
+    "simulations": 400,
+    "noise": 0.25,
+    "alpha": 0.25,
+    "temp_moves": 10
+   },
+   "selfplay": {
+    "games": 2000,
+    "positions": 77069,
+    "forced_share": 0.183,
+    "average_game_length": 44.2,
+    "average_positions_per_game": 38.5,
+    "distinct_games": 1969,
+    "all": {
+     "games": 2000,
+     "black": 1085,
+     "white": 873,
+     "draws": 42
+    },
+    "opening_starts": {
+     "games": 1500,
+     "black": 727,
+     "white": 732,
+     "draws": 41
+    },
+    "reply_starts": {
+     "games": 250,
+     "black": 211,
+     "white": 39,
+     "draws": 0
+    },
+    "balanced_starts": {
+     "games": 250,
+     "black": 147,
+     "white": 102,
+     "draws": 1
+    },
+    "last_run": {
+     "games": 2000,
+     "workers": 8,
+     "minutes": 181.8,
+     "games_per_hour": 660,
+     "finished": "2026-12-22 18:07:54"
+    }
+   },
+   "training": [
+    {
+     "epoch": 0,
+     "seconds": 0.0,
+     "held_out_loss": 2.238744579798508,
+     "held_out_policy": 1.645571355471546,
+     "held_out_gap": 0.5333860731841669,
+     "held_out_top1": 0.5320119277319768,
+     "held_out_value": 0.5931732243269618,
+     "held_out_sign": 0.7175639894086496,
+     "gomocup_policy": 1.6520043914056717,
+     "gomocup_top1": 0.5086
+    },
+    {
+     "epoch": 1,
+     "seconds": 131.4,
+     "train_policy": 1.7153793980736716,
+     "train_value": 0.6624609486326664,
+     "held_out_loss": 2.2537230615199424,
+     "held_out_policy": 1.660231973788699,
+     "held_out_gap": 0.5480466915013198,
+     "held_out_top1": 0.5158744079985967,
+     "held_out_value": 0.5934910877312433,
+     "held_out_sign": 0.7186231244483672,
+     "gomocup_policy": 1.6686759578661428,
+     "gomocup_top1": 0.499
+    },
+    {
+     "epoch": 2,
+     "seconds": 131.9,
+     "train_policy": 1.7043749575431524,
+     "train_value": 0.6497015873267802,
+     "held_out_loss": 2.2344063739052995,
+     "held_out_policy": 1.6464587550890302,
+     "held_out_gap": 0.5342734728016509,
+     "held_out_top1": 0.5199087879319417,
+     "held_out_value": 0.5879476188162692,
+     "held_out_sign": 0.7163283318623125,
+     "gomocup_policy": 1.66446805744767,
+     "gomocup_top1": 0.5048
+    },
+    {
+     "epoch": 3,
+     "seconds": 135.0,
+     "train_policy": 1.6909117245462497,
+     "train_value": 0.6398313843463297,
+     "held_out_loss": 2.2280098633162018,
+     "held_out_policy": 1.6383356180375357,
+     "held_out_gap": 0.5261503357501565,
+     "held_out_top1": 0.5262234695667427,
+     "held_out_value": 0.5896742452786663,
+     "held_out_sign": 0.7200353045013239,
+     "gomocup_policy": 1.6588663024261825,
+     "gomocup_top1": 0.5064
+    },
+    {
+     "epoch": 4,
+     "seconds": 134.9,
+     "train_policy": 1.6872453467380364,
+     "train_value": 0.6399649572531151,
+     "held_out_loss": 2.216836510714925,
+     "held_out_policy": 1.6361555313842162,
+     "held_out_gap": 0.523970249096837,
+     "held_out_top1": 0.5304332573232766,
+     "held_out_value": 0.5806809793307086,
+     "held_out_sign": 0.7228596646072374,
+     "gomocup_policy": 1.6550346691453737,
+     "gomocup_top1": 0.505
+    }
+   ],
+   "arena": {
+    "candidate": "data\\selfplay\\round_001\\candidate.pt",
+    "candidate_sha256": "74d7a9a09abd1391fedffd4335cc43f070486f03da5c8d17c800136603e46921",
+    "best": "models\\selfplay\\best_r000.pt",
+    "best_sha256": "373a159c1605faf4355f7c9c6e18abb1ec929e1b3bdc4cd15e58bbd713d56e20",
+    "open_threes": {
+     "best": {
+      "race": {
+       "positions": 200,
+       "blunders": 0,
+       "wins_at_once": 195
+      },
+      "defend": {
+       "positions": 200,
+       "blunders": 4
+      }
+     },
+     "candidate": {
+      "race": {
+       "positions": 200,
+       "blunders": 0,
+       "wins_at_once": 195
+      },
+      "defend": {
+       "positions": 200,
+       "blunders": 3
+      }
+     }
+    },
+    "vs_best": {
+     "games": 200,
+     "wins": 103,
+     "losses": 95,
+     "draws": 2,
+     "score": 0.52,
+     "margin": 0.0618,
+     "wins_as_black": 67,
+     "wins_as_white": 36,
+     "by_kind": {
+      "balanced": {
+       "games": 128,
+       "wins": 67,
+       "losses": 61,
+       "draws": 0,
+       "score": 0.5234,
+       "margin": 0.0705,
+       "wins_as_black": 47,
+       "wins_as_white": 20
+      },
+      "gomocup": {
+       "games": 72,
+       "wins": 36,
+       "losses": 34,
+       "draws": 2,
+       "score": 0.5139,
+       "margin": 0.1187,
+       "wins_as_black": 20,
+       "wins_as_white": 16
+      }
+     }
+    },
+    "vs_run1": {
+     "games": 200,
+     "wins": 120,
+     "losses": 79,
+     "draws": 1,
+     "score": 0.6025,
+     "margin": 0.0639,
+     "wins_as_black": 69,
+     "wins_as_white": 51,
+     "by_kind": {
+      "balanced": {
+       "games": 128,
+       "wins": 76,
+       "losses": 52,
+       "draws": 0,
+       "score": 0.5938,
+       "margin": 0.0842,
+       "wins_as_black": 45,
+       "wins_as_white": 31
+      },
+      "gomocup": {
+       "games": 72,
+       "wins": 44,
+       "losses": 27,
+       "draws": 1,
+       "score": 0.6181,
+       "margin": 0.0966,
+       "wins_as_black": 24,
+       "wins_as_white": 20
+      }
+     }
+    },
+    "vs_minimax6": {
+     "games": 72,
+     "wins": 68,
+     "losses": 4,
+     "draws": 0,
+     "score": 0.9444,
+     "margin": 0.0521,
+     "wins_as_black": 35,
+     "wins_as_white": 33
+    },
+    "accepted": false,
+    "finished": "2026-12-22 19:13:43"
+   }
+  },
+  {
+   "round": 2,
+   "settings": {
+    "model": "models\\selfplay\\best_r000.pt",
+    "model_sha256": "373a159c1605faf4355f7c9c6e18abb1ec929e1b3bdc4cd15e58bbd713d56e20",
+    "early_every": 4,
+    "balanced_stones": [
+     3,
+     5
+    ],
+    "balanced_max_q": 0.2,
+    "balanced_simulations": 200,
+    "simulations": 400,
+    "noise": 0.25,
+    "alpha": 0.25,
+    "temp_moves": 10
+   },
+   "selfplay": {
+    "games": 2000,
+    "positions": 79401,
+    "forced_share": 0.183,
+    "average_game_length": 45.4,
+    "average_positions_per_game": 39.7,
+    "distinct_games": 1973,
+    "all": {
+     "games": 2000,
+     "black": 1098,
+     "white": 853,
+     "draws": 49
+    },
+    "opening_starts": {
+     "games": 1500,
+     "black": 745,
+     "white": 710,
+     "draws": 45
+    },
+    "reply_starts": {
+     "games": 250,
+     "black": 205,
+     "white": 44,
+     "draws": 1
+    },
+    "balanced_starts": {
+     "games": 250,
+     "black": 148,
+     "white": 99,
+     "draws": 3
+    },
+    "last_run": {
+     "games": 2000,
+     "workers": 8,
+     "minutes": 203.9,
+     "games_per_hour": 588,
+     "finished": "2026-12-22 22:37:48"
+    }
+   },
+   "training": [
+    {
+     "epoch": 0,
+     "seconds": 0.0,
+     "held_out_loss": 2.270066172964621,
+     "held_out_policy": 1.6225994896454414,
+     "held_out_gap": 0.5433983426994697,
+     "held_out_top1": 0.5356091818716893,
+     "held_out_value": 0.6474666833191796,
+     "held_out_sign": 0.7032620922384701,
+     "gomocup_policy": 1.6520043914056717,
+     "gomocup_top1": 0.5086
+    },
+    {
+     "epoch": 1,
+     "seconds": 210.7,
+     "train_policy": 1.7179873602273725,
+     "train_value": 0.6645647352230978,
+     "held_out_loss": 2.314133021792652,
+     "held_out_policy": 1.6419293060741627,
+     "held_out_gap": 0.562728159128191,
+     "held_out_top1": 0.5187757504414361,
+     "held_out_value": 0.6722037157184897,
+     "held_out_sign": 0.6879640044994376,
+     "gomocup_policy": 1.6777909329772258,
+     "gomocup_top1": 0.5026
+    },
+    {
+     "epoch": 2,
+     "seconds": 213.4,
+     "train_policy": 1.7058946030251942,
+     "train_value": 0.6547464206028993,
+     "held_out_loss": 2.2736387506998854,
+     "held_out_policy": 1.6225462491994622,
+     "held_out_gap": 0.5433451022534905,
+     "held_out_top1": 0.5233666862860507,
+     "held_out_value": 0.6510925015004232,
+     "held_out_sign": 0.7006749156355455,
+     "gomocup_policy": 1.668177115012257,
+     "gomocup_top1": 0.4992
+    },
+    {
+     "epoch": 3,
+     "seconds": 214.2,
+     "train_policy": 1.6937144599276301,
+     "train_value": 0.6466965641637095,
+     "held_out_loss": 2.2484778502072036,
+     "held_out_policy": 1.6134174467618947,
+     "held_out_gap": 0.534216299815923,
+     "held_out_top1": 0.5307828134196586,
+     "held_out_value": 0.6350604034453088,
+     "held_out_sign": 0.7042744656917885,
+     "gomocup_policy": 1.662190254263093,
+     "gomocup_top1": 0.5074
+    },
+    {
+     "epoch": 4,
+     "seconds": 212.5,
+     "train_policy": 1.6858930324890924,
+     "train_value": 0.641053262458665,
+     "held_out_loss": 2.244249068467752,
+     "held_out_policy": 1.6086019660459612,
+     "held_out_gap": 0.5294008190999895,
+     "held_out_top1": 0.5358446144791054,
+     "held_out_value": 0.6356471024217908,
+     "held_out_sign": 0.7058492688413949,
+     "gomocup_policy": 1.6579922823283337,
+     "gomocup_top1": 0.5072
+    }
+   ],
+   "arena": {
+    "candidate": "data\\selfplay\\round_002\\candidate.pt",
+    "candidate_sha256": "f1f3d2e45eeb3a1a44be885f0193bd51267b1d1dee0737658edee7f665a16612",
+    "best": "models\\selfplay\\best_r000.pt",
+    "best_sha256": "373a159c1605faf4355f7c9c6e18abb1ec929e1b3bdc4cd15e58bbd713d56e20",
+    "open_threes": {
+     "best": {
+      "race": {
+       "positions": 200,
+       "blunders": 0,
+       "wins_at_once": 195
+      },
+      "defend": {
+       "positions": 200,
+       "blunders": 4
+      }
+     },
+     "candidate": {
+      "race": {
+       "positions": 200,
+       "blunders": 0,
+       "wins_at_once": 194
+      },
+      "defend": {
+       "positions": 200,
+       "blunders": 3
+      }
+     }
+    },
+    "vs_best": {
+     "games": 200,
+     "wins": 105,
+     "losses": 90,
+     "draws": 5,
+     "score": 0.5375,
+     "margin": 0.064,
+     "wins_as_black": 63,
+     "wins_as_white": 42,
+     "by_kind": {
+      "balanced": {
+       "games": 128,
+       "wins": 65,
+       "losses": 61,
+       "draws": 2,
+       "score": 0.5156,
+       "margin": 0.0808,
+       "wins_as_black": 41,
+       "wins_as_white": 24
+      },
+      "gomocup": {
+       "games": 72,
+       "wins": 40,
+       "losses": 29,
+       "draws": 3,
+       "score": 0.5764,
+       "margin": 0.1048,
+       "wins_as_black": 22,
+       "wins_as_white": 18
+      }
+     }
+    },
+    "vs_run1": {
+     "games": 200,
+     "wins": 128,
+     "losses": 72,
+     "draws": 0,
+     "score": 0.64,
+     "margin": 0.0669,
+     "wins_as_black": 70,
+     "wins_as_white": 58,
+     "by_kind": {
+      "balanced": {
+       "games": 128,
+       "wins": 81,
+       "losses": 47,
+       "draws": 0,
+       "score": 0.6328,
+       "margin": 0.0794,
+       "wins_as_black": 46,
+       "wins_as_white": 35
+      },
+      "gomocup": {
+       "games": 72,
+       "wins": 47,
+       "losses": 25,
+       "draws": 0,
+       "score": 0.6528,
+       "margin": 0.1223,
+       "wins_as_black": 24,
+       "wins_as_white": 23
+      }
+     }
+    },
+    "vs_minimax6": {
+     "games": 72,
+     "wins": 67,
+     "losses": 5,
+     "draws": 0,
+     "score": 0.9306,
+     "margin": 0.0573,
+     "wins_as_black": 35,
+     "wins_as_white": 32
+    },
+    "accepted": false,
+    "finished": "2026-12-22 23:49:54"
+   }
   }
  ]
 }

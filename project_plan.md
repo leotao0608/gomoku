@@ -1275,7 +1275,26 @@ best -> the candidate becomes the best if it wins >= 55%.
   A dead worker process would have made a step wait forever: now it ends with an error when no game
   finishes for 20 min (matches: 60 min), and the loop tries a failed step once more.
   MinMax stays at depth 6; on a crowded board (~70 stones) one of its moves can take 30 s or more.
-  Tried: two tiny real rounds, a real Ctrl+C, a killed worker. Open: rounds 1-4.
+  Tried: two tiny real rounds, a real Ctrl+C, a killed worker.
+  -- rounds 1 and 2 (2026-12-22): both candidates refused, 52.0% +- 6.2% and 53.8% +- 6.4% against
+  best_r000, so the loop stopped. Against run1 they scored 60.3% and 64.0% (best_r000: 59.3%), so
+  there is some progress, but less per round than the 55% bar asks for. 200 games have a margin of
+  ~6%: a network that is really 54% strong is refused more often than not. The games themselves are
+  fine (5,050 replayed: no missed wins, no unblocked fours), and there is no overfitting (same gap to
+  the search on trained and held-out games).
+- **4f.** Why did it slow down? Trials on rounds 0-2, 200 games per match on the arena's openings
+  (2026-12-23; all results in results/selfplay/trials.csv).
+  - Longer training: 8 epochs instead of 4, learning rate 3e-4: held-out loss 2.244 -> 2.237. A higher
+    learning rate (1e-3) was worse. Still to do: this network against best_r000.
+  - A deeper network, 8x32: cnn/grow.py adds 4 blocks to best_r000 that change nothing at first, so it
+    keeps what it has learned; then 8 epochs. Beats best_r000 (58.8% +- 6.4%), but not clearly the 4x32
+    trained just as long (53.3% +- 5.5%), and it needs 1.6x the time per move. With equal time (4x32
+    with 640 simulations) it loses: 35.8% +- 5.6%. So on this CPU the size stays 4x32. Not tested: a
+    larger network trained from scratch (the added blocks had learned very little after 8 epochs).
+  - The network answers differently when the board is turned. Averaging all 8 orientations helps at equal
+    simulations (60.5% +- 6.3%), but the same time spent on 1,600 simulations is much better (averaging
+    scores 35.3% +- 6.2%). Only varying the orientation: no gain (50.0% +- 6.5%).
+  - Lesson: compare networks with equal time, not only with equal simulations.
 - Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
   calls for speed; search-found VCF/VCT puzzles as 10-20% of the data; a VCF search before MCTS.
 
