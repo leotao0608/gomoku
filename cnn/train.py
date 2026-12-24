@@ -155,6 +155,9 @@ def main() -> None:
                          f"or choose another folder with --out")
 
     keep_awake(True)                                # Windows forgets it when the program ends
+    # Weight decay shrinks the weights of unused filters to < 1e-38. The CPU is very slow with numbers that
+    # small (after 5 epochs a 4x64 batch took twice as long), so count them as 0: same losses, full speed
+    torch.set_flush_denormal(True)
     torch.manual_seed(config.SEED + start_epoch)    # resumed: not the shuffle of epoch 0 once more
     train_rows = subset(load_split(config.DATASET_DIR / "train.npz"), args.subset, config.SEED)
     val_rows = subset(load_split(config.DATASET_DIR / "val.npz"), args.val_subset, config.SEED)

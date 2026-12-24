@@ -302,6 +302,7 @@ def main() -> None:
     args = parser.parse_args()
 
     keep_awake(True)                                # Windows forgets it when the program ends
+    torch.set_flush_denormal(True)                  # numbers < 1e-38 count as 0: much faster, see train.py
     if args.threads:
         torch.set_num_threads(args.threads)
     torch.manual_seed(config.SEED)

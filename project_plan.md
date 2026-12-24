@@ -1300,6 +1300,15 @@ best -> the candidate becomes the best if it wins >= 55%.
     then self-play rounds 0-2 (train_selfplay.py, 8 epochs, ~1.5 h). Go on after the first step only if
     it is clearly better than run1 (val policy loss 1.692, top1 51.1%); switch to it only if it beats
     the 4x32 trained for 8 epochs with equal time per move.
+    -- trained (2026-12-24), no matches yet; every number in results/network_size/ (its README.md explains
+    them). Step 1: val policy loss 1.555, top1 53.2%. After step 2, on held-out self-play games over all 8
+    orientations, 4x32 (8 epochs) -> 4x64: gap 0.696 -> 0.620, top1 50.3% -> 53.8%, right winner 71.3% ->
+    72.9%; strong engines' moves (Gomocup test) 51.5% -> 54.7%. No overfitting. Still to decide: the match
+    with equal time per move.
+  - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU
+    is very slow with such numbers. train.py and train_selfplay.py now count them as 0 (same losses).
+  - train_selfplay.py measures held-out games in one orientation only, which hid the 4x64's lead (gap
+    0.525 against 0.528).
 - Later, if needed: playout cap randomization (full search on ~25% of moves) or batched network
   calls for speed; search-found VCF/VCT puzzles as 10-20% of the data; a VCF search before MCTS.
 

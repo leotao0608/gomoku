@@ -29,7 +29,8 @@ def run_train(tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "argv", ["train.py", "--out", str(tmp_path / "run"), *arguments])
         train.main()
         return tmp_path / "run"
-    return run
+    yield run
+    torch.set_flush_denormal(False)             # main() turns it on for the whole process
 
 
 def test_chosen_size_is_trained_saved_and_exported(run_train, tmp_path):
@@ -46,6 +47,14 @@ def test_an_existing_run_is_not_overwritten(run_train):
     with pytest.raises(SystemExit, match="already holds a training run"):
         run_train("--filters", "16", "--blocks", "1", "--epochs", "1")
     assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_tiny_numbers_count_as_zero(run_train):
+    """Without this, training gets slower and slower: the CPU needs far longer for numbers below 1e-38."""
+    tiny = torch.full((4,), 1e-30)
+    assert (tiny * 1e-9 != 0).all()
+    run_train("--filters", "8", "--blocks", "1", "--epochs", "1")
+    assert (tiny * 1e-9 == 0).all()
 
 
 def test_resume_goes_on_with_the_saved_size(run_train):
