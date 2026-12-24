@@ -1,13 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import type { OpponentKind } from '../opponents/opponent';
-import type { Color } from './rules';
+import type { Status } from './game.service';
+import type { Color, Move } from './rules';
 
 /** What we know about a game at the moment someone clicks Play. */
 export interface NewGame {
   id: string;
   humanColor: Color;
   opponent: OpponentKind;
+}
+
+/** One stone to save. */
+export interface NewMove {
+  moveNo: number; // 1 = the first stone of the game
+  move: Move; // [row, col]
+  q?: number | null; // only the AI's moves: its expected result, -1 .. +1
+  thinkMs?: number | null; // only the AI's moves: thinking time in milliseconds
 }
 
 /**
@@ -18,6 +27,22 @@ const INSERT_GAME = `
   INSERT INTO games (id, human_color, opponent) VALUES ($1, $2, $3)
 `;
 
+/**
+ * Save one stone. The values: $1 = game id, $2 = move number, $3 = row, $4 = column,
+ * $5 = q, $6 = thinking time in ms (the last two are NULL for the human's stones).
+ */
+const INSERT_MOVE = `
+  INSERT INTO moves (game_id, move_no, row_no, col_no, q, think_ms) VALUES ($1, $2, $3, $4, $5, $6)
+`;
+
+/**
+ * The game is over: store the result and the time it ended (the database's clock: now()).
+ * The values: $1 = game id, $2 = the new status.
+ */
+const FINISH_GAME = `
+  UPDATE games SET status = $2, finished_at = now() WHERE id = $1
+`;
+
 /** All the SQL about games is in this file; the rest of the backend only calls these methods. */
 @Injectable()
 export class GameRepository {
@@ -25,5 +50,32 @@ export class GameRepository {
 
   async insertGame(game: NewGame): Promise<void> {
     await this.db.query(INSERT_GAME, [game.id, game.humanColor, game.opponent]);
+  }
+
+  /**
+   * Save the stones of one turn (yours and the AI's answer) and, if the game is over, its result.
+   * All in one TRANSACTION: if anything fails, nothing of this turn is saved.
+   */
+  async saveTurn(
+    gameId: string,
+    stones: NewMove[],
+    status: Status,
+  ): Promise<void> {
+    await this.db.transaction(async (client) => {
+      for (const { moveNo, move, q, thinkMs } of stones) {
+        const [row, col] = move;
+        await client.query(INSERT_MOVE, [
+          gameId,
+          moveNo,
+          row,
+          col,
+          q ?? null,
+          thinkMs ?? null,
+        ]);
+      }
+      if (status !== 'playing') {
+        await client.query(FINISH_GAME, [gameId, status]);
+      }
+    });
   }
 }
