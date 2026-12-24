@@ -19,6 +19,15 @@ export interface NewMove {
   thinkMs?: number | null; // only the AI's moves: thinking time in milliseconds
 }
 
+/** A game read back from the database, with everything needed to go on playing. */
+export interface SavedGame {
+  id: string;
+  humanColor: Color;
+  opponent: OpponentKind;
+  status: Status;
+  moves: Move[]; // in the order they were played
+}
+
 /**
  * Save a new game. The values: $1 = id, $2 = human color, $3 = opponent.
  * The other columns are left out: the database fills in their defaults (or NULL).
@@ -41,6 +50,22 @@ const INSERT_MOVE = `
  */
 const FINISH_GAME = `
   UPDATE games SET status = $2, finished_at = now() WHERE id = $1
+`;
+
+/**
+ * Read one game: its human_color, opponent and status.
+ * The value: $1 = game id.
+ */
+const FIND_GAME = `
+  SELECT human_color, opponent, status FROM games WHERE id = $1
+`;
+
+/**
+ * Read the stones of one game: row_no and col_no, in the order they were played.
+ * The value: $1 = game id.
+ */
+const FIND_MOVES = `
+  SELECT row_no, col_no FROM moves WHERE game_id = $1 ORDER BY move_no
 `;
 
 /** All the SQL about games is in this file; the rest of the backend only calls these methods. */
@@ -77,5 +102,26 @@ export class GameRepository {
         await client.query(FINISH_GAME, [gameId, status]);
       }
     });
+  }
+
+  /** The saved game with this id, or null if there is none. */
+  async findGame(id: string): Promise<SavedGame | null> {
+    const [game] = await this.db.query<{
+      human_color: Color;
+      opponent: OpponentKind;
+      status: Status;
+    }>(FIND_GAME, [id]);
+    if (!game) return null;
+    const moves = await this.db.query<{ row_no: number; col_no: number }>(
+      FIND_MOVES,
+      [id],
+    );
+    return {
+      id,
+      humanColor: game.human_color,
+      opponent: game.opponent,
+      status: game.status,
+      moves: moves.map((m): Move => [m.row_no, m.col_no]),
+    };
   }
 }

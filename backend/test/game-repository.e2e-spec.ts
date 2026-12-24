@@ -126,4 +126,59 @@ describeWithDatabase('GameRepository', () => {
       ]);
     });
   });
+
+  describe('findGame', () => {
+    // plain SQL here, so that these tests don't depend on insertGame and saveTurn
+    const newGame = async (color: Color, status: string): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent, status) VALUES ($1, $2, 'hard', $3)`,
+        [id, color, status],
+      );
+      return id;
+    };
+    const stone = (id: string, no: number, row: number, col: number) =>
+      service.query(
+        'INSERT INTO moves (game_id, move_no, row_no, col_no) VALUES ($1, $2, $3, $4)',
+        [id, no, row, col],
+      );
+
+    it('finds the right game', async () => {
+      await newGame('black', 'playing');
+      const id = await newGame('white', 'black_won');
+      await newGame('black', 'tie');
+      expect(await games.findGame(id)).toEqual({
+        id,
+        humanColor: 'white',
+        opponent: 'hard',
+        status: 'black_won',
+        moves: [],
+      });
+    });
+
+    it('gives the stones in the order they were played', async () => {
+      const id = await newGame('black', 'playing');
+      await stone(id, 3, 5, 5); // saved in a mixed-up order on purpose
+      await stone(id, 1, 7, 8);
+      await stone(id, 2, 6, 9);
+      expect((await games.findGame(id))?.moves).toEqual([
+        [7, 8],
+        [6, 9],
+        [5, 5],
+      ]);
+    });
+
+    it('leaves out the stones of other games', async () => {
+      const id = await newGame('black', 'playing');
+      const other = await newGame('black', 'playing');
+      await stone(id, 1, 7, 7);
+      await stone(other, 1, 3, 4);
+      expect((await games.findGame(id))?.moves).toEqual([[7, 7]]);
+    });
+
+    it('gives null for a game that does not exist', async () => {
+      await newGame('black', 'playing');
+      expect(await games.findGame(randomUUID())).toBeNull();
+    });
+  });
 });
