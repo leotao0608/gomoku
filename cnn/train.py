@@ -32,6 +32,7 @@ from torch.utils.data import DataLoader
 
 from cnn import config
 from cnn.dataset import GomokuDataset, load_split
+from cnn.fast_cores import use_fast_cores
 from cnn.model import MASKED, GomokuNet, count_parameters
 from cnn.selfplay_loop import keep_awake
 
@@ -154,6 +155,7 @@ def main() -> None:
         raise SystemExit(f"{args.out} already holds a training run: add --resume to continue it, "
                          f"or choose another folder with --out")
 
+    use_fast_cores()
     keep_awake(True)                                # Windows forgets it when the program ends
     # Weight decay shrinks the weights of unused filters to < 1e-38. The CPU is very slow with numbers that
     # small (after 5 epochs a 4x64 batch took twice as long), so count them as 0: same losses, full speed

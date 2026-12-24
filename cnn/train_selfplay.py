@@ -42,6 +42,7 @@ import torch.nn.functional as F
 from cnn import config
 from cnn.dataset import BLACK, CELLS, N, SWAP_COLORS, WHITE, load_split, transform_board
 from cnn.export_model import load_exported
+from cnn.fast_cores import use_fast_cores
 from cnn.self_play import best_model_path, load_round
 from cnn.selfplay_loop import keep_awake
 from cnn.train import evaluate, subset, value_loss
@@ -301,6 +302,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="default: the round's folder")
     args = parser.parse_args()
 
+    use_fast_cores()
     keep_awake(True)                                # Windows forgets it when the program ends
     torch.set_flush_denormal(True)                  # numbers < 1e-38 count as 0: much faster, see train.py
     if args.threads:

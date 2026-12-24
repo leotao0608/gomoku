@@ -39,6 +39,7 @@ from cnn import config
 from cnn.dataset import load_split
 from cnn.evaluate import EnginePlayer, gomocup_openings, play_game
 from cnn.export_model import load_exported
+from cnn.fast_cores import use_fast_cores
 from cnn.mcts_nn import NetMCTSPlayer
 from cnn.self_play import N, balanced_start, best_model_path, file_sha256, finished_results
 from cnn.selfplay_report import save_report
@@ -64,6 +65,7 @@ def get_player(spec: str, simulations: int):
 
 def _init_worker() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # Ctrl+C is handled by the main process
+    use_fast_cores()
     torch.set_num_threads(1)
 
 

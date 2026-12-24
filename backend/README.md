@@ -11,8 +11,11 @@ see `src/game/game.controller.ts`.
 npm ci                 # once
 npm run start:dev      # http://localhost:3001, restarts when a file changes
 npm test               # unit tests
-npm run test:e2e       # HTTP tests
+npm run test:e2e       # HTTP tests + database tests (skipped without a database)
 ```
 
 Settings (environment variables): `PORT` (3001), `AI_URL` (http://localhost:8000),
-`AI_TIMEOUT_MS` (10000). The whole app runs with `docker compose up` from the gomoku folder.
+`AI_TIMEOUT_MS` (30000),
+`DATABASE_URL` (PostgreSQL; empty = no database). On the laptop, copy `.env.example` to `.env` and put your
+password there. When it starts, the backend applies the files in `migrations/` that the database doesn't have yet.
+ The whole app runs with `docker compose up` from the gomoku folder.

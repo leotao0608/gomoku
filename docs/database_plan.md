@@ -38,8 +38,14 @@ Saved games first, then accounts. Until now a game lives only in the backend's m
 
 ## Steps
 
-- [ ] **D1.** Create the database and both tables by hand, try queries and the constraints in psql
-- [ ] **D2.** The backend connects to the database and applies missing migrations; tests get their own database
+- [x] **D1.** Create the database and both tables by hand, try queries and the constraints in psql
+- [x] **D2.** The backend connects to the database and applies missing migrations
+  - `backend/src/database/`: DatabaseService (connection pool, `query`, `transaction`) and `migrate.ts`; the table
+    `schema_migrations` remembers which files have run. The driver is `pg`.
+  - The address is `DATABASE_URL` in `backend/.env` (never in git; see `.env.example`). Without it the backend
+    still runs, without a database: Docker Compose and CI have none yet.
+  - `npm run test:e2e` tests the migrations and the rules of the tables in a real PostgreSQL. Every test makes its
+    own schema and deletes it again, so your own tables are never touched. Skipped without a database.
 - [ ] **D3.** GameService saves and loads games (same API). Your move and the AI's answer are saved together
   after the AI has answered, so no transaction stays open while it thinks
 - [ ] **D4.** Replay: move list and win-rate curve on the website (step 4 of 7h in `project_plan.md`)

@@ -74,7 +74,7 @@ SELFPLAY_STALL_MINUTES = 20    # no game finished for this long = a worker proce
 # training on the self-play games (train_selfplay.py)
 SELFPLAY_WINDOW = 5      # train on the last 5 rounds
 SELFPLAY_GOMOCUP_SHARE = 0.2   # share of Gomocup rows in the mix, against forgetting stage 1
-SELFPLAY_EPOCHS = 4
+SELFPLAY_EPOCHS = 8      # 4 in rounds 0-2; the epoch that is best on the held-out games is kept
 SELFPLAY_LR = 3e-4       # smaller than LR (1e-3): the network is already trained, only adjust it
 SELFPLAY_GOMOCUP_VAL = 5000    # Gomocup val rows measured after every epoch
 

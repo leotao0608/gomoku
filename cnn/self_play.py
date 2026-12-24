@@ -53,6 +53,7 @@ import torch
 from cnn import config
 from cnn.board import BLACK, SIZE, WHITE, Board
 from cnn.export_model import load_exported
+from cnn.fast_cores import use_fast_cores
 from cnn.mcts_nn import MCTS, NetMCTSPlayer
 
 N = SIZE
@@ -299,6 +300,7 @@ _worker_args = None                                 # (network, openings, round_
 def _init_worker(model_path: str, openings: list, round_no: int, settings: dict) -> None:
     global _worker_args
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # Ctrl+C: the main process saves and stops the workers
+    use_fast_cores()
     torch.set_num_threads(1)
     _worker_args = (load_exported(Path(model_path))[0], openings, round_no, settings)
 

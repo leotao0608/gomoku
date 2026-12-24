@@ -38,6 +38,9 @@ The 4x64 beat the 4x32 (both 8 epochs on rounds 0-2) 112-81-7 = 57.8% +- 6.7%, a
 400 against 750 simulations, 2.79 and 2.74 s per move with 8 games at once; the arena's 100 openings, each
 with both colors. Balanced openings 59.0% +- 8.4%, Gomocup ones 55.6% +- 11.2%.
 
+The 4x64 then became the best network, `models/selfplay/best_r002.pt`. Against best_r000 (4x32) with 400
+simulations each, as in every round's arena: 146-48-6 = 74.5% +- 5.5%, about +186 Elo (+139 to +241).
+
 ## Good to know when using the numbers
 
 - `selfplay_training.csv` measures only the orientation the games were played in. The 4x32 is much better in

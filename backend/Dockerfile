@@ -26,6 +26,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# the SQL files the backend applies to its database when it starts
+COPY migrations ./migrations
 
 # the node image already has an ordinary user called "node": don't run as root
 USER node

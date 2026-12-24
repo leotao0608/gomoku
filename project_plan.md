@@ -1306,6 +1306,10 @@ best -> the candidate becomes the best if it wins >= 55%.
     72.9%; strong engines' moves (Gomocup test) 51.5% -> 54.7%. No overfitting.
     -- match with equal time per move (400 against 750 simulations): the 4x64 beat the 4x32 112-81-7 =
     57.8% +- 6.7% (~54 Elo). So the wider network is worth its time, unlike the deeper 8x32.
+    -- new best network (2026-12-24): saved as models/selfplay/best_r002.pt, used from round 3 on. Against
+    best_r000 with 400 simulations each: 146-48-6 = 74.5% +- 5.5% (~186 Elo; not equal time).
+    From round 3 on: 8 training epochs per round (SELFPLAY_EPOCHS). Watch the held-out value error: in the
+    4x64's training it was lowest after epoch 5 (0.589, 0.596 after epoch 8), the first place to overfit.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU
     is very slow with such numbers. train.py and train_selfplay.py now count them as 0 (same losses).
   - train_selfplay.py measures held-out games in one orientation only, which hid the 4x64's lead (gap
