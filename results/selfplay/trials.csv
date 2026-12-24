@@ -5,3 +5,4 @@ date,a,a_simulations,b,b_simulations,games,a_wins,a_losses,draws,a_score,margin
 2026-12-23,"8x32 grown from best_r000, 8 epochs on rounds 0-2",400,"4x32, 8 epochs on rounds 0-2",400,200,105,92,3,0.5325,0.0551
 2026-12-23,"best_r000 (4x32), 8 orientations averaged",400,best_r000 (4x32),1600,200,67,126,7,0.3525,0.0623
 2026-12-23,"8x32 grown from best_r000, 8 epochs on rounds 0-2",400,"4x32, 8 epochs on rounds 0-2",640,200,69,126,5,0.3575,0.0558
+2026-12-24,"4x64, 8 epochs on rounds 0-2",400,"4x32, 8 epochs on rounds 0-2",750,200,112,81,7,0.5775,0.0671

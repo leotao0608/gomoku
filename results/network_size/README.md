@@ -1,8 +1,8 @@
 # Network size trial: 4x64 against 4x32 (2026-12-23 / 24)
 
 Is a wider network worth its extra time? The 4x64 (4 blocks x 64 filters) was trained from scratch in the
-same two steps as the 4x32. No matches yet: these numbers show how well the networks PREDICT, not how
-strongly they play. Match results are in `../selfplay/trials.csv`.
+same two steps as the 4x32. The tables here show how well the networks PREDICT; how strongly they play is
+in the match below and in `../selfplay/trials.csv`.
 
 | file | contents |
 |---|---|
@@ -31,6 +31,12 @@ strongly they play. Match results are in `../selfplay/trials.csv`.
 | right about the winner | +1.6 points | +0.7 to +2.4 |
 
 No overfitting: on 270 games it trained on, the 4x64's gap is 0.630 (held-out games: 0.620).
+
+## Match with equal time per move (2026-12-24)
+
+The 4x64 beat the 4x32 (both 8 epochs on rounds 0-2) 112-81-7 = 57.8% +- 6.7%, about +54 Elo (+7 to +103).
+400 against 750 simulations, 2.79 and 2.74 s per move with 8 games at once; the arena's 100 openings, each
+with both colors. Balanced openings 59.0% +- 8.4%, Gomocup ones 55.6% +- 11.2%.
 
 ## Good to know when using the numbers
 
