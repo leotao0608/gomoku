@@ -50,6 +50,7 @@ describe('AiClient', () => {
       forced: false,
       q: 0.12,
       seconds: 0.4,
+      model: 'run1',
     });
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('http://ai.test:8000/move'); // AI_URL from the environment, trailing "/" removed
@@ -103,6 +104,7 @@ describe('AiClient', () => {
     ['move with 3 numbers', { ...GOOD, move: [1, 2, 3] }],
     ['move not whole numbers', { ...GOOD, move: [1.5, 2] }],
     ['q is text', { ...GOOD, q: 'high' }],
+    ['no network name', { ...GOOD, model: undefined }],
   ])(
     'an answer of the wrong shape (%s) -> AiUnavailableError',
     async (_, body) => {

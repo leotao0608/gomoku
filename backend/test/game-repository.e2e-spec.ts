@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { DatabaseService } from '../src/database/database.service';
 import { GameRepository } from '../src/game/game.repository';
+import type { NewMove } from '../src/game/game.repository';
 import type { Color } from '../src/game/rules';
 import { createTestDatabase, describeWithDatabase } from './test-database';
 import type { TestDatabase } from './test-database';
@@ -124,6 +125,52 @@ describeWithDatabase('GameRepository', () => {
       expect(await service.query(find, [other])).toEqual([
         { status: 'playing', finished_at: null },
       ]);
+    });
+  });
+
+  describe('the network that played (ai_model)', () => {
+    const model = async (id: string) =>
+      (await service.query('SELECT ai_model FROM games WHERE id = $1', [id]))[0]
+        .ai_model as string | null;
+    const newGame = async (stones: NewMove[] = []): Promise<string> => {
+      const id = randomUUID();
+      await games.insertGame(
+        { id, humanColor: 'black', opponent: 'hard' },
+        stones,
+      );
+      return id;
+    };
+
+    it('is saved with the first move of the AI, only for this game', async () => {
+      const id = await newGame();
+      const other = await newGame();
+      await games.saveTurn(
+        id,
+        [
+          { moveNo: 1, move: [7, 7] },
+          { moveNo: 2, move: [6, 6], model: 'run1' },
+        ],
+        'playing',
+      );
+      expect(await model(id)).toBe('run1');
+      expect(await model(other)).toBeNull();
+    });
+
+    it('is saved when the AI starts the game', async () => {
+      const id = await newGame([{ moveNo: 1, move: [7, 7], model: 'run1' }]);
+      expect(await model(id)).toBe('run1');
+    });
+
+    it('stays the first one if the network changes during the game', async () => {
+      const id = await newGame([{ moveNo: 1, move: [7, 7], model: 'run1' }]);
+      const stone: NewMove = { moveNo: 2, move: [6, 6], model: 'run2' };
+      await games.saveTurn(id, [stone], 'playing');
+      expect(await model(id)).toBe('run1');
+    });
+
+    it('stays empty for easy, which has no network', async () => {
+      const id = await newGame([{ moveNo: 1, move: [7, 7] }]);
+      expect(await model(id)).toBeNull();
     });
   });
 

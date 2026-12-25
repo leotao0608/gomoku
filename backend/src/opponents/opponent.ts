@@ -18,6 +18,7 @@ export interface AiMove {
   forced?: boolean; // win now / the only block, no search
   q?: number | null; // strong AI: its expected result after the move, -1 (lost) .. +1 (won)
   seconds?: number; // thinking time
+  model?: string; // strong AI: the name of its network, e.g. "run1"
 }
 
 /**

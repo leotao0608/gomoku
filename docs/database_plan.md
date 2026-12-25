@@ -52,7 +52,8 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
     isn't there (after a restart, or 2 idle hours) is loaded from the database.
   - If a turn can't be saved, it is taken back and the player is asked to try again (503). The game is then
     read from the database again, because after a broken connection only the database knows what was saved.
-  - [ ] Save which network played (`games.ai_model`): still empty
+  - `games.ai_model` is filled in with the AI's first move. If the server gets a new network in the middle of a
+    game, the first name stays. Games finished before this step have none.
 - [ ] **D4.** Replay: move list and win-rate curve on the website (step 4 of 7h in `project_plan.md`)
 - [ ] **D5.** "My games": a list per browser, without a login
 - [ ] **D6.** Accounts: register, log in, log out

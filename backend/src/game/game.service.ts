@@ -290,6 +290,7 @@ function stonesFrom(
   const last = stones.at(-1);
   if (aiMove && last) {
     last.q = aiMove.q;
+    last.model = aiMove.model;
     if (aiMove.seconds !== undefined)
       last.thinkMs = Math.max(0, Math.round(aiMove.seconds * 1000));
   }

@@ -62,6 +62,7 @@ export class AiClient implements Opponent {
       forced: body.forced,
       q: body.q,
       seconds: body.seconds,
+      model: body.model,
     };
   }
 }
@@ -72,6 +73,7 @@ interface Answer {
   forced: boolean;
   q: number | null;
   seconds: number;
+  model: string;
 }
 
 function isAnswer(x: unknown): x is Answer {
@@ -84,6 +86,7 @@ function isAnswer(x: unknown): x is Answer {
     typeof a.book === 'boolean' &&
     typeof a.forced === 'boolean' &&
     (a.q === null || typeof a.q === 'number') &&
-    typeof a.seconds === 'number'
+    typeof a.seconds === 'number' &&
+    typeof a.model === 'string'
   );
 }

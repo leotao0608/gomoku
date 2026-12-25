@@ -336,14 +336,14 @@ describe('GameService', () => {
 
   it('saves the stones with their numbers, and what the AI thought about its own', async () => {
     const answer = (move: Move, q: number | null, seconds: number) =>
-      Promise.resolve<AiMove>({ move, q, seconds });
+      Promise.resolve<AiMove>({ move, q, seconds, model: 'run1' });
     ai.answers.push(answer([7, 7], 0.1, 0.0004), answer([6, 6], -0.5, 1.2346));
     const { gameId } = await service.create('white');
     await service.play(gameId, 8, 8);
     expect(saved.stones).toEqual([
-      { moveNo: 1, move: [7, 7], q: 0.1, thinkMs: 0 },
+      { moveNo: 1, move: [7, 7], q: 0.1, thinkMs: 0, model: 'run1' },
       { moveNo: 2, move: [8, 8] },
-      { moveNo: 3, move: [6, 6], q: -0.5, thinkMs: 1235 },
+      { moveNo: 3, move: [6, 6], q: -0.5, thinkMs: 1235, model: 'run1' },
     ]);
   });
 

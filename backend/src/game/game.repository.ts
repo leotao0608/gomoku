@@ -18,6 +18,7 @@ export interface NewMove {
   move: Move; // [row, col]
   q?: number | null; // only the AI's moves: its expected result, -1 .. +1
   thinkMs?: number | null; // only the AI's moves: thinking time in milliseconds
+  model?: string; // only medium and hard: the network that chose this move
 }
 
 /** A game read back from the database, with everything needed to go on playing. */
@@ -46,11 +47,19 @@ const INSERT_MOVE = `
 `;
 
 /**
+ * Remember which network plays this game, but only if none is stored yet: if the server gets a new
+ * network in the middle of a game, the first one stays.
+ * The values: $1 = game id, $2 = the name of the network.
+ */
+const SET_MODEL = `UPDATE games SET ai_model = $2 WHERE id = $1 AND ai_model IS NULL
+`;
+
+/**
  * The game is over: store the result and the time it ended (the database's clock: now()).
  * The values: $1 = game id, $2 = the new status.
  */
 const FINISH_GAME = `
-  UPDATE games SET status = $2, finished_at = now() WHERE id = $1
+  UPDATE games SET status = $2, finished_at = now() WHERE id = $1 
 `;
 
 /**
@@ -139,7 +148,7 @@ export class GameRepository {
     gameId: string,
     stones: NewMove[],
   ): Promise<void> {
-    for (const { moveNo, move, q, thinkMs } of stones) {
+    for (const { moveNo, move, q, thinkMs, model } of stones) {
       const [row, col] = move;
       await client.query(INSERT_MOVE, [
         gameId,
@@ -149,6 +158,7 @@ export class GameRepository {
         q ?? null,
         thinkMs ?? null,
       ]);
+      if (model) await client.query(SET_MODEL, [gameId, model]);
     }
   }
 }
