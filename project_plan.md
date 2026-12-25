@@ -1317,6 +1317,10 @@ best -> the candidate becomes the best if it wins >= 55%.
     processes), training 2.3 h, matches 1.6 h.
     The MinMax match stays, although 71-1 leaves little room: MinMax is the only opponent with another
     style (all networks come from the same training), so it would show a new weakness.
+    -- round 4 (2026-12-25): accepted as best_r004. vs best_r003 109-84-7 = 56.3% +- 6.1% (~44 Elo), vs run1
+    154-45-1 = 77.3%, vs MinMax depth 6 70-2. Defend blunders 5 of 200 (best_r002: 3, best_r003: 4).
+    Held-out loss 2.178 -> 2.166 (round 3: 2.210 -> 2.188). It rose to 2.233 in epoch 1 and was only back
+    below the start after epoch 6, in round 3 also after epoch 6.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU
     is very slow with such numbers. train.py and train_selfplay.py now count them as 0 (same losses).
   - train_selfplay.py measures held-out games in one orientation only, which hid the 4x64's lead (gap
