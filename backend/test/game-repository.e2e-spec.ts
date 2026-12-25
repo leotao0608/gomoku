@@ -128,6 +128,57 @@ describeWithDatabase('GameRepository', () => {
     });
   });
 
+  describe('undoMoves', () => {
+    // plain SQL here, so that these tests only depend on UNDO_MOVES
+    const newGame = async (stones: number): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent) VALUES ($1, 'black', 'medium')`,
+        [id],
+      );
+      for (let no = 1; no <= stones; no++)
+        await service.query(
+          'INSERT INTO moves (game_id, move_no, row_no, col_no) VALUES ($1, $2, 7, $2)',
+          [id, no],
+        );
+      return id;
+    };
+    const numbers = async (id: string) =>
+      (
+        await service.query(
+          'SELECT move_no FROM moves WHERE game_id = $1 ORDER BY move_no',
+          [id],
+        )
+      ).map((row) => row.move_no as number);
+
+    it('deletes the last two stones; the others stay', async () => {
+      const id = await newGame(6);
+      await games.undoMoves(id, 4);
+      expect(await numbers(id)).toEqual([1, 2, 3, 4]);
+    });
+
+    it('can go back to the empty board', async () => {
+      const id = await newGame(2);
+      await games.undoMoves(id, 0);
+      expect(await numbers(id)).toEqual([]);
+    });
+
+    it('leaves other games alone', async () => {
+      const id = await newGame(4);
+      const other = await newGame(4);
+      await games.undoMoves(id, 2);
+      expect(await numbers(id)).toEqual([1, 2]);
+      expect(await numbers(other)).toEqual([1, 2, 3, 4]);
+    });
+
+    it('brings every stone back if it would delete more or fewer than two', async () => {
+      const id = await newGame(6);
+      await expect(games.undoMoves(id, 1)).rejects.toThrow('deleted 5 stones');
+      await expect(games.undoMoves(id, 6)).rejects.toThrow('deleted 0 stones');
+      expect(await numbers(id)).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+  });
+
   describe('the network that played (ai_model)', () => {
     const model = async (id: string) =>
       (await service.query('SELECT ai_model FROM games WHERE id = $1', [id]))[0]
@@ -226,6 +277,67 @@ describeWithDatabase('GameRepository', () => {
     it('gives null for a game that does not exist', async () => {
       await newGame('black', 'playing');
       expect(await games.findGame(randomUUID())).toBeNull();
+    });
+  });
+
+  describe('findReplay', () => {
+    // plain SQL here too, so that these tests only depend on FIND_GAME and FIND_REPLAY
+    const newGame = async (): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent, status) VALUES ($1, 'black', 'hard', 'white_won')`,
+        [id],
+      );
+      return id;
+    };
+    const stone = (id: string, ...values: (number | null)[]) =>
+      service.query(
+        'INSERT INTO moves (game_id, move_no, row_no, col_no, q, think_ms) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, ...values],
+      );
+
+    it('gives the game and its stones, with what the AI thought', async () => {
+      const id = await newGame();
+      await stone(id, 1, 7, 8, null, null);
+      await stone(id, 2, 6, 9, 0.25, 1200);
+      expect(await games.findReplay(id)).toEqual({
+        gameId: id,
+        humanColor: 'black',
+        opponent: 'hard',
+        status: 'white_won',
+        stones: [
+          { move: [7, 8], q: null, thinkMs: null },
+          { move: [6, 9], q: 0.25, thinkMs: 1200 },
+        ],
+      });
+    });
+
+    it('gives the stones in the order they were played', async () => {
+      const id = await newGame();
+      await stone(id, 3, 5, 5, null, null); // saved in a mixed-up order on purpose
+      await stone(id, 1, 7, 8, null, null);
+      await stone(id, 2, 6, 9, -0.5, 900);
+      const replay = await games.findReplay(id);
+      expect(replay?.stones.map((s) => s.move)).toEqual([
+        [7, 8],
+        [6, 9],
+        [5, 5],
+      ]);
+    });
+
+    it('leaves out the stones of other games', async () => {
+      const id = await newGame();
+      const other = await newGame();
+      await stone(id, 1, 7, 7, null, null);
+      await stone(other, 1, 3, 4, null, null);
+      const replay = await games.findReplay(id);
+      expect(replay?.stones).toEqual([
+        { move: [7, 7], q: null, thinkMs: null },
+      ]);
+    });
+
+    it('gives null for a game that does not exist', async () => {
+      expect(await games.findReplay(randomUUID())).toBeNull();
     });
   });
 });

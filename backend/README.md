@@ -4,8 +4,8 @@ The game server: checks the moves, saves the games in PostgreSQL, and asks an AI
 Medium and Hard over HTTP (`../ai_service`, network + MCTS; 400 and 1600 simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
 
-API (all under `/api`): `POST /game/create`, `POST /game/move`, `GET /game/:id`, `GET /health`;
-see `src/game/game.controller.ts`.
+API (all under `/api`): `POST /game/create`, `POST /game/move`, `POST /game/undo`,
+`POST /game/hint`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
 
 ```powershell
 npm ci                 # once

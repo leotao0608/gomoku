@@ -10,7 +10,7 @@ import { AiClient } from '../ai/ai.client';
 import type { AiMove } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import { GameRepository } from './game.repository';
-import type { NewGame, NewMove, SavedGame } from './game.repository';
+import type { NewGame, NewMove, Replay, SavedGame } from './game.repository';
 import { GAME_TTL_MS, GameService } from './game.service';
 import type { GameView, Status } from './game.service';
 import { SIZE } from './rules';
@@ -67,10 +67,22 @@ class FakeRepository {
     if (this.breakAfterSaving) throw new Error('connection terminated');
   }
 
+  async undoMoves(id: string, keep: number): Promise<void> {
+    await this.check();
+    if (this.on) this.games.get(id)!.moves.length = keep;
+  }
+
   async findGame(id: string): Promise<SavedGame | null> {
     await this.check();
     const game = this.on ? this.games.get(id) : undefined;
     return game ? structuredClone(game) : null;
+  }
+
+  async findReplay(id: string): Promise<Replay | null> {
+    const game = await this.findGame(id);
+    if (!game) return null;
+    const { humanColor, opponent, status } = game;
+    return { gameId: id, humanColor, opponent, status, stones: [] };
   }
 
   private check(): Promise<void> {
@@ -252,6 +264,81 @@ describe('GameService', () => {
     expect(game!.moves).toHaveLength(SIZE * SIZE);
   });
 
+  // ---------- undo ----------
+
+  describe('undo', () => {
+    it("takes back your move and the AI's answer, and you go on from there", async () => {
+      const { gameId } = await service.create('black');
+      ai.answers.push([6, 6], [6, 8], [5, 5]);
+      await service.play(gameId, 7, 7);
+      const before = await service.get(gameId);
+      await service.play(gameId, 8, 8);
+
+      expect(await service.undo(gameId)).toEqual(before);
+      expect(saved.games.get(gameId)?.moves).toEqual(before.moves);
+      const game = await service.play(gameId, 8, 8); // the point is free again
+      expect(game.moves).toEqual([...before.moves, [8, 8], [5, 5]]);
+      expect(ai.calls[2]).toEqual([...before.moves, [8, 8]]);
+    });
+
+    it('again and again, until the start of the game; then 400', async () => {
+      const { gameId } = await service.create('black');
+      ai.answers.push([6, 6], [6, 8]);
+      await service.play(gameId, 7, 7);
+      await service.play(gameId, 8, 8);
+      await service.undo(gameId);
+      expect((await service.undo(gameId)).moves).toEqual([]);
+      await expect(service.undo(gameId)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it("as White the AI's first stone always stays", async () => {
+      ai.answers.push([7, 7], [6, 6]);
+      const { gameId } = await service.create('white');
+      await expect(service.undo(gameId)).rejects.toThrow("haven't played");
+      await service.play(gameId, 8, 8);
+      expect((await service.undo(gameId)).moves).toEqual([[7, 7]]);
+    });
+
+    it('works without a database too', async () => {
+      saved.on = false;
+      const { gameId } = await service.create('black');
+      ai.answers.push([6, 6]);
+      await service.play(gameId, 7, 7);
+      expect((await service.undo(gameId)).moves).toEqual([]);
+    });
+
+    it('while the AI is thinking -> 409; after the game -> 400', async () => {
+      const { gameId } = await service.create('black');
+      let finish!: (ai: AiMove) => void;
+      ai.answers.push(new Promise<AiMove>((resolve) => (finish = resolve)));
+      const move = service.play(gameId, 7, 3);
+      await expect(service.undo(gameId)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      finish({ move: [0, 0] });
+      await move;
+      ai.answers.push([0, 2], [0, 4], [0, 6]);
+      for (const col of [4, 5, 6, 7]) await service.play(gameId, 7, col);
+      await expect(service.undo(gameId)).rejects.toThrow('The game is over');
+    });
+
+    it('the database fails -> 503, the stones stay, and trying again works', async () => {
+      const { gameId } = await service.create('black');
+      ai.answers.push([6, 6]);
+      await service.play(gameId, 7, 7);
+      saved.error = new Error('connection terminated');
+      const undo = service.undo(gameId);
+      await expect(undo).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(undo).rejects.toThrow('could not be taken back');
+
+      saved.error = null;
+      expect((await service.get(gameId)).moves).toHaveLength(2);
+      expect((await service.undo(gameId)).moves).toEqual([]);
+    });
+  });
+
   // ---------- when the AI fails ----------
 
   it('AI down -> 503, your move is taken back, and trying again works', async () => {
@@ -393,6 +480,19 @@ describe('GameService', () => {
       [7, 7],
       [6, 6],
     ]);
+  });
+
+  it('a replay: 404 for an unknown game, 503 when the database is down', async () => {
+    const { gameId } = await service.create('black', 'easy');
+    expect(await service.replay(gameId.toUpperCase())).toMatchObject({
+      gameId,
+      opponent: 'easy',
+    });
+    await expect(
+      service.replay('00000000-0000-4000-8000-000000000000'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    saved.error = new Error('connection terminated');
+    await expect(service.replay(gameId)).rejects.toThrow('could not be loaded');
   });
 
   it('two moves at once in a game that must be loaded first -> one of them gets 409', async () => {

@@ -123,6 +123,70 @@ def test_request_does_not_change_between_calls(client):
     assert ask(client, moves, simulations=50).json()["move"] == ask(client, moves, simulations=50).json()["move"]
 
 
+# ---------- /suggest: the best moves ----------
+
+def suggest(client, moves, **options):
+    return client.post("/suggest", json={"moves": [list(m) for m in moves], **options})
+
+
+@pytest.mark.parametrize("moves", [
+    [(7, 7), (7, 8), (8, 8), (6, 6), (8, 7)],
+    [(7, 7), (6, 6), (7, 8)],
+])
+def test_suggests_three_moves_best_first(client, moves):
+    r = suggest(client, moves, simulations=100)
+    assert r.status_code == 200
+    found = r.json()["suggestions"]
+    points = [tuple(s["move"]) for s in found]
+    assert len(set(points)) == 3 and not set(points) & set(moves)           # three different, empty points
+    assert found[0]["move"] == ask(client, moves, simulations=100).json()["move"]   # what the AI would play
+    rates = [s["q"] for s in found]
+    assert rates == sorted(rates, reverse=True) and all(-1 <= q <= 1 for q in rates)
+
+
+def test_suggested_values_are_close_to_a_full_search(client):
+    """The second and third move get a real search too: compare with a separate search after each move."""
+    moves = [(7, 7), (6, 6), (5, 8), (7, 8), (6, 5), (5, 7), (7, 5)]
+    for s in suggest(client, moves, simulations=400).json()["suggestions"]:
+        reply = ask(client, moves + [tuple(s["move"])], simulations=400).json()
+        assert reply["forced"] is False
+        assert s["q"] == pytest.approx(-reply["q"], abs=0.12)                # 0.12 = 6 points of win rate
+
+
+def test_suggest_count(client):
+    moves = [(7, 7), (7, 8), (8, 8), (6, 6), (8, 7)]
+    assert len(suggest(client, moves, simulations=30, count=1).json()["suggestions"]) == 1
+    assert len(suggest(client, moves, simulations=1, count=5).json()["suggestions"]) == 5   # hardly searched
+    assert suggest(client, moves, count=0).status_code == 422
+    assert suggest(client, moves, count=6).status_code == 422
+
+
+@pytest.mark.parametrize("moves, only", [
+    ([], [7, 7]),                                                                      # the book
+    (BLACK_FOUR, None),                                                                # block one of two: lost
+    ([(7, 3), (7, 2), (7, 4), (0, 0), (7, 5), (0, 2), (7, 6)], [7, 7]),                # the only block
+])
+def test_suggests_one_move_when_there_is_no_choice(client, moves, only):
+    found = suggest(client, moves).json()["suggestions"]
+    assert len(found) == 1
+    if only:
+        assert found[0]["move"] == only
+
+
+def test_suggests_the_win(client):
+    found = suggest(client, BLACK_FOUR + [(14, 14)]).json()["suggestions"]
+    assert found[0]["move"] in ([7, 2], [7, 7]) and found[0]["q"] == 1.0
+
+
+def test_suggest_on_the_last_empty_point(client):
+    found = suggest(client, full_board_moves()[:-1]).json()["suggestions"]
+    assert len(found) == 1 and found[0]["q"] == 0.0                          # a draw
+
+
+def test_suggest_checks_the_moves_too(client):
+    assert suggest(client, [(7, 7), (7, 7)]).status_code == 400
+
+
 # ---------- wrong moves -> 400 with a reason ----------
 
 @pytest.mark.parametrize("moves, reason", [

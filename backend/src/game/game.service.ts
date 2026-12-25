@@ -12,7 +12,7 @@ import { SIMULATIONS } from '../opponents/opponent';
 import type { AiMove, Opponent, OpponentKind } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import { GameRepository } from './game.repository';
-import type { NewMove } from './game.repository';
+import type { NewMove, Replay } from './game.repository';
 import {
   colorToMove,
   gridFromMoves,
@@ -65,6 +65,7 @@ const AI_DOWN =
 const NOT_CREATED = 'The new game could not be saved. Please try again.';
 const NOT_SAVED =
   'Your move could not be saved, so it was taken back. Please try again.';
+const NOT_UNDONE = 'Your move could not be taken back. Please try again.';
 const NOT_LOADED =
   'Your game could not be loaded right now. Please try again in a moment.';
 
@@ -116,20 +117,18 @@ export class GameService {
     return this.view(await this.find(gameId), null, null);
   }
 
+  /** The game move by move, always from the database: the memory doesn't keep what the AI thought. */
+  async replay(anyId: string): Promise<Replay> {
+    return this.fromDatabase(this.saved.findReplay(anyId.toLowerCase()));
+  }
+
   /**
    * The human's move at (row, col), then the AI's answer (unless the game ended). Both are saved
    * together at the end, so the database never has to wait while the AI is thinking.
    */
   async play(gameId: string, row: number, col: number): Promise<GameView> {
     const game = await this.find(gameId);
-    if (game.busy)
-      throw new ConflictException(
-        'A move is already being processed for this game.',
-      );
-    if (game.status !== 'playing')
-      throw new BadRequestException(`The game is over (${game.status}).`);
-    if (colorToMove(game.moves.length) !== game.humanColor)
-      throw new BadRequestException("It's not your turn.");
+    this.checkYourTurn(game);
     if (!isOnBoard(row, col))
       throw new BadRequestException(`[${row}, ${col}] is off the board.`);
     if (gridFromMoves(game.moves)[row][col] !== 0) {
@@ -154,7 +153,46 @@ export class GameService {
     }
   }
 
+  /** Take back your last move and the AI's answer to it. Then it's your turn again. */
+  async undo(gameId: string): Promise<GameView> {
+    const game = await this.find(gameId);
+    this.checkYourTurn(game);
+    // it's your turn, so the last two stones are your move and the AI's answer
+    const keep = game.moves.length - 2;
+    if (keep < 0)
+      throw new BadRequestException("You haven't played a move yet.");
+
+    game.lastActive = Date.now();
+    game.busy = true;
+    try {
+      await this.saved.undoMoves(game.id, keep);
+      game.moves.length = keep;
+      return this.view(game, null, null);
+    } catch (e) {
+      this.games.delete(game.id); // was it saved or not? load it again (see saveTurn)
+      throw this.unavailable('taking a turn back failed', e, NOT_UNDONE);
+    } finally {
+      game.busy = false;
+    }
+  }
+
   // ---------- helpers ----------
+
+  /**
+   * May you change this game now? Otherwise 409 (the AI is still thinking) or 400.
+   * Not async on purpose: with an `await` between this check and `game.busy = true`, two requests at the
+   * same moment would both get through.
+   */
+  private checkYourTurn(game: Game): void {
+    if (game.busy)
+      throw new ConflictException(
+        'A move is already being processed for this game.',
+      );
+    if (game.status !== 'playing')
+      throw new BadRequestException(`The game is over (${game.status}).`);
+    if (colorToMove(game.moves.length) !== game.humanColor)
+      throw new BadRequestException("It's not your turn.");
+  }
 
   /** The game from memory, or else from the database. */
   private async find(anyId: string): Promise<Game> {
@@ -162,13 +200,7 @@ export class GameService {
     const inMemory = this.games.get(gameId);
     if (inMemory) return inMemory;
 
-    const saved = await this.saved.findGame(gameId).catch((e: unknown) => {
-      throw this.unavailable('loading a game failed', e, NOT_LOADED);
-    });
-    if (!saved)
-      throw new NotFoundException(
-        'No game with this id (it may have expired).',
-      );
+    const saved = await this.fromDatabase(this.saved.findGame(gameId));
     // two requests may have loaded it at the same time: both must use the SAME object, or `busy` is useless
     const loadedMeanwhile = this.games.get(gameId);
     if (loadedMeanwhile) return loadedMeanwhile;
@@ -176,6 +208,18 @@ export class GameService {
     const game: Game = { ...saved, busy: false, lastActive: Date.now() };
     this.games.set(gameId, game);
     return game;
+  }
+
+  /** Wait for a game from the database. Database unavailable -> 503, no such game -> 404. */
+  private async fromDatabase<T>(loading: Promise<T | null>): Promise<T> {
+    const found = await loading.catch((e: unknown) => {
+      throw this.unavailable('loading a game failed', e, NOT_LOADED);
+    });
+    if (!found)
+      throw new NotFoundException(
+        'No game with this id (it may have expired).',
+      );
+    return found;
   }
 
   /** Save the stones since move number `before`, and the result if the game is over. */
@@ -273,7 +317,7 @@ export class GameService {
 }
 
 /** What went wrong, for the log. A refused connection has an empty message, only a code. */
-function reason(e: unknown): string {
+export function reason(e: unknown): string {
   if (!(e instanceof Error)) return String(e);
   return e.message || (e as { code?: string }).code || e.name;
 }

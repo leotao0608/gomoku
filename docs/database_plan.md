@@ -54,7 +54,29 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
     read from the database again, because after a broken connection only the database knows what was saved.
   - `games.ai_model` is filled in with the AI's first move. If the server gets a new network in the middle of a
     game, the first name stays. Games finished before this step have none.
-- [ ] **D4.** Replay: move list and win-rate curve on the website (step 4 of 7h in `project_plan.md`)
+- [x] **D4.** Replay on the website, with a win-rate chart (step 4 of 7h in `project_plan.md`)
+  - `GET /api/game/:id/replay` gives every stone, with the AI's estimate and thinking time.
+  - Way in: a Replay button when a game is over (the page still knows the game's id). Older games: D5.
+  - Under the board: a slider and two arrows (or the arrow keys). Beside it: the win-rate chart (click or drag
+    in it to go to a move). Easy has no chart, because that AI estimates nothing.
+  - "Show AI suggestions" in a replay: `GET /api/game/:id/analysis/:moveNo` gives the AI's best three moves and says
+    how good yours was. Two questions to the AI service: before your move (`/suggest`) and after it (`/move`: what
+    your move is worth; often known already from the saved `q`).
+  - The same button during a game: `POST /api/game/hint` gives the best three moves for you now. They stay until you
+    play.
+  - Undo during a game: `POST /api/game/undo` takes back your last move and the AI's answer, also in the database, so
+    the replay only shows the moves that stayed. As often as you like, but not after the game. The delete runs in a
+    transaction that only goes through if exactly two stones were deleted.
+  - `/suggest` searches the second and third move further, until each has a quarter of the simulations. In a normal
+    search they often get fewer than 10, and their win rate is a guess (20% shown, really 7%). Only one move comes
+    back when there is no real choice: the first two moves of a game (opening book), a win or a forced block.
+  - The limits, measured in 37 positions (400 simulations): the AI's own suggestion "loses" up to 4 points of win
+    rate (noise), strong moves up to 1, random moves mostly 7-75. So under 5 points = good, 15 or more = mistake.
+    (Measured before `/suggest` existed. Now both moves are valued in the same way, which removes most of the noise.)
+  - The answers are not saved: opening the same replay again asks the AI again.
+  - [ ] Later: a limit for hints, e.g. three per game (needs a counter in `games`; an undo must not give hints back)
 - [ ] **D5.** "My games": a list per browser, without a login
+  - Each browser gets a random id, saved with its games (a new column in `games`). The list shows the games
+    with that id, and a click opens the replay from D4. After D6, the list can follow the account instead.
 - [ ] **D6.** Accounts: register, log in, log out
 - [ ] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups

@@ -29,6 +29,11 @@ describeWithDatabase('Saved games', () => {
             ? Promise.resolve({ move, q: 0.5, seconds: 0.25 })
             : Promise.reject(new Error('the AI is down'));
         },
+        suggest: () =>
+          Promise.resolve([
+            { move: [7, 3], q: 0.5 },
+            { move: [9, 9], q: 0 },
+          ]),
       })
       .compile();
     module.useLogger(false);
@@ -108,6 +113,103 @@ describeWithDatabase('Saved games', () => {
       'SELECT status, finished_at IS NOT NULL AS ended FROM games',
     );
     expect(rows).toEqual([{ status: 'black_won', ended: true }]);
+  });
+
+  it('the replay has every stone and what the AI thought', async () => {
+    answers = [
+      [7, 7],
+      [6, 6],
+    ];
+    const { gameId } = await create('white');
+    await move(gameId, 8, 8).expect(200);
+    const path = `/api/game/${gameId}/replay`;
+    const res = await request(app.getHttpServer()).get(path).expect(200);
+    expect(res.body).toEqual({
+      gameId,
+      humanColor: 'white',
+      opponent: 'medium',
+      status: 'playing',
+      stones: [
+        { move: [7, 7], q: 0.5, thinkMs: 250 },
+        { move: [8, 8], q: null, thinkMs: null },
+        { move: [6, 6], q: 0.5, thinkMs: 250 },
+      ],
+    });
+  });
+
+  it('the AI comments on your moves, but only when the game is over', async () => {
+    const { gameId } = await create('black');
+    const analysis = (moveNo: string) =>
+      request(app.getHttpServer()).get(
+        `/api/game/${gameId}/analysis/${moveNo}`,
+      );
+    for (const col of [3, 4, 5, 6]) {
+      answers = [[0, col * 2]];
+      await move(gameId, 7, col).expect(200);
+    }
+    await analysis('1').expect(400);
+    await move(gameId, 7, 7).expect(200); // you win
+
+    const res = await analysis('1').expect(200);
+    expect(res.body).toEqual({
+      moveNo: 1,
+      suggestions: [
+        { move: [7, 3], rate: 0.75 },
+        { move: [9, 9], rate: 0.5 },
+      ],
+      playedRate: 0.75,
+      verdict: 'best',
+    });
+    await analysis('2').expect(400); // the AI's move
+    await analysis('one').expect(400);
+  });
+
+  it('undo: the stones are gone after a restart too, and you can play there again', async () => {
+    answers = [
+      [6, 6],
+      [6, 8],
+      [5, 5],
+    ];
+    const { gameId } = await create('black');
+    const undo = (body: object) =>
+      request(app.getHttpServer()).post('/api/game/undo').send(body);
+    await move(gameId, 7, 7).expect(200);
+    await move(gameId, 8, 8).expect(200);
+    const back = view(await undo({ gameId }).expect(200));
+    expect(back.moves).toEqual([
+      [7, 7],
+      [6, 6],
+    ]);
+    await restart();
+    expect(await get(gameId)).toEqual(back);
+    const again = view(await move(gameId, 8, 8).expect(200));
+    expect(again.moves).toEqual([...back.moves, [8, 8], [5, 5]]);
+
+    await undo({}).expect(400);
+    await undo({ gameId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+  });
+
+  it('hints while you play, but not after the game', async () => {
+    const { gameId } = await create('black');
+    const hint = (body: object) =>
+      request(app.getHttpServer()).post('/api/game/hint').send(body);
+    const res = await hint({ gameId }).expect(200);
+    expect(res.body).toEqual({
+      moveNo: 1,
+      suggestions: [
+        { move: [7, 3], rate: 0.75 },
+        { move: [9, 9], rate: 0.5 },
+      ],
+    });
+    expect((await get(gameId)).moves).toEqual([]); // a hint plays nothing
+    await hint({}).expect(400);
+    await hint({ gameId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+
+    for (const col of [3, 4, 5, 6, 7]) {
+      answers = [[0, col * 2]];
+      await move(gameId, 7, col).expect(200);
+    }
+    await hint({ gameId }).expect(400);
   });
 
   it('when the AI fails, your move is not saved either', async () => {

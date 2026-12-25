@@ -3,6 +3,7 @@ Stage 3: the AI (network + MCTS from stage 2) as a small web service. Only NestJ
 reachable from the internet.
 
     POST /move     {"moves": [[7, 7], [7, 8]], "simulations": 400}  ->  the move for the side to move
+    POST /suggest  {"moves": [[7, 7], [7, 8]], "count": 3}          ->  its best moves, best first (a hint)
     GET  /health   is the service up, and which model it plays with
 
 The service remembers nothing between requests (stateless): every request carries the whole game from
@@ -19,15 +20,16 @@ then open http://127.0.0.1:8000/docs: FastAPI makes a page there to send test re
 """
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from cnn import config
 from cnn.board import SIZE, Board
 from cnn.export_model import load_exported
-from cnn.mcts_nn import NetMCTSPlayer, copy_board
+from cnn.mcts_nn import NetMCTSPlayer, Node, copy_board, forced_move
 from cnn.play import BookPlayer
 
 
@@ -52,6 +54,24 @@ class MoveResponse(BaseModel):
                                        "from the search, or one network call for book and forced moves")
     visits: int | None = Field(description="how many simulations went through this move")
     simulations: int = Field(description="simulations used (after the cap)")
+    seconds: float
+    model: str
+
+
+class SuggestRequest(MoveRequest):
+    count: int = Field(default=3, ge=1, le=5, description="how many moves at most")
+
+
+class Suggestion(BaseModel):
+    move: tuple[int, int] = Field(description="[row, col]")
+    q: float = Field(description="the expected result of playing it, -1 (lost) .. +1 (won)")
+
+
+class SuggestResponse(BaseModel):
+    suggestions: list[Suggestion] = Field(
+        description="best first; only one if there is no real choice (book: the first two moves of a game; "
+                    "forced: win now or the only block)")
+    simulations: int
     seconds: float
     model: str
 
@@ -92,7 +112,9 @@ class AI:
         # more worker processes, each with its own AI)
         self.lock = threading.Lock()
 
-    def choose(self, board: Board, simulations: int) -> MoveResponse:
+    @contextmanager
+    def turn(self, simulations: int):
+        """`with self.turn(400):` = wait until no other search is running, then search with 400 simulations."""
         # Wait for our turn, but not forever: after MAX_QUEUE_SECONDS the caller (the backend) is about
         # to give up anyway, so don't search for nobody. Without this, an overloaded service spends its
         # time on requests nobody waits for any more, and then every request is late (load test, 7e).
@@ -100,17 +122,67 @@ class AI:
             raise Busy()
         try:
             self.search.mcts.simulations = simulations
+            yield
+        finally:
+            self.lock.release()
+
+    def choose(self, board: Board, simulations: int) -> MoveResponse:
+        with self.turn(simulations):
             t0 = time.perf_counter()
             move = self.player.choose(board)
             seconds = time.perf_counter() - t0
             info = dict(self.player.last)
             if info.get("q") is None:       # a book or forced move: no search, so no estimate yet
                 info["q"] = self.estimate_after(board, move)
-        finally:
-            self.lock.release()
         return MoveResponse(move=move, book=bool(info.get("book")), forced=bool(info.get("forced")),
                             q=info.get("q"), visits=info.get("visits"), simulations=simulations,
                             seconds=round(seconds, 3), model=self.info["name"])
+
+    def suggest(self, board: Board, count: int, simulations: int) -> SuggestResponse:
+        """
+        The best `count` moves for the side to move. The first one is the move choose() would play.
+
+        A normal search spends most simulations on its first choice and often fewer than 10 on the third
+        one, whose q is then a wild guess. So the other moves are searched further, until each has at
+        least a quarter of the simulations (3 moves: about 1.5x the time of a normal search).
+        """
+        with self.turn(simulations):
+            t0 = time.perf_counter()
+            if len(board.history) < 2 or forced_move(board) is not None:    # no search, no real choice
+                move = self.player.choose(board)
+                found = [(move, self.estimate_after(board, move))]
+            else:
+                root = self.search.mcts.search(board)
+                order = np.argsort(-root.child_n, kind="stable")[:count]    # most visits first, like choose()
+                found = [self.look_further(board, root, int(i), max(simulations // 4, 1)) for i in order]
+                best, others = found[0], sorted(found[1:], key=lambda f: -f[1])
+                # The search has preferred `best` over the others after many more simulations. If one of them
+                # still looks a little better, that's noise: show it as equally good.
+                found = [best] + [(move, min(q, best[1])) for move, q in others]
+            seconds = time.perf_counter() - t0
+        return SuggestResponse(suggestions=[Suggestion(move=m, q=round(q, 4)) for m, q in found],
+                               simulations=simulations, seconds=round(seconds, 3), model=self.info["name"])
+
+    def look_further(self, board: Board, root: Node, i: int, visits: int) -> tuple[tuple[int, int], float]:
+        """
+        Child i of the searched `root`, as (move, q): continue the search below it until it has `visits`
+        simulations. q = what the opponent's best answer leaves the side to move, -1 .. +1. The backend
+        judges the player's own move in the same way, so the two numbers can be compared.
+        """
+        move = divmod(int(root.moves[i]), SIZE)
+        after = copy_board(board)
+        after.play(move)
+        node = root.children[i] or Node()                       # None: the search never went there
+        if after.is_full():
+            node.terminal = 0.0                                 # (it can't make five: that is a forced move)
+        while node.terminal is None and node.n < visits:
+            self.search.mcts.simulate(node, after)
+        if node.terminal is not None:
+            return move, -node.terminal
+        answer = int(np.argmax(node.child_n))
+        if node.child_n[answer] == 0:                           # visits = 1: only the network's opinion
+            return move, -node.value
+        return move, -float(node.child_w[answer] / node.child_n[answer])
 
     def estimate_after(self, board: Board, move: tuple[int, int]) -> float:
         """
@@ -138,19 +210,30 @@ app = FastAPI(title="Gomoku AI service", lifespan=lifespan,
               description="The stage 2 AI (network + MCTS). Internal: only the game backend calls it.")
 
 
-@app.post("/move", response_model=MoveResponse)
-def move(request: MoveRequest, http: Request) -> MoveResponse:
-    """The AI's move for the side to move after `moves`."""
+def answer(request: MoveRequest, search):
+    """Check the request, then search(board, simulations). Shared by /move and /suggest."""
     try:
         board = replay(request.moves)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     simulations = min(request.simulations or config.SERVE_SIMULATIONS, config.MAX_SIMULATIONS)
     try:
-        return http.app.state.ai.choose(board, simulations)
+        return search(board, simulations)
     except Busy:
         raise HTTPException(status_code=503, detail="busy: too many moves waiting, try again in a moment",
                             headers={"Retry-After": "2"})
+
+
+@app.post("/move", response_model=MoveResponse)
+def move(request: MoveRequest, http: Request) -> MoveResponse:
+    """The AI's move for the side to move after `moves`."""
+    return answer(request, http.app.state.ai.choose)
+
+
+@app.post("/suggest", response_model=SuggestResponse)
+def suggest(request: SuggestRequest, http: Request) -> SuggestResponse:
+    """The best moves for the side to move after `moves`, best first."""
+    return answer(request, lambda board, simulations: http.app.state.ai.suggest(board, request.count, simulations))
 
 
 @app.get("/health")

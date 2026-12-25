@@ -15,6 +15,12 @@ import type { AiMove, Opponent } from '../opponents/opponent';
  */
 export class AiUnavailableError extends Error {}
 
+/** One of the AI's suggestions: q = the expected result of playing it, -1 (lost) .. +1 (won). */
+export interface SuggestedMove {
+  move: Move;
+  q: number;
+}
+
 @Injectable()
 export class AiClient implements Opponent {
   readonly url = (process.env.AI_URL ?? 'http://localhost:8000').replace(
@@ -24,14 +30,47 @@ export class AiClient implements Opponent {
   readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS ?? 30000);
 
   async chooseMove(moves: Move[], simulations?: number): Promise<AiMove> {
+    const body = await this.post(
+      'move',
+      simulations === undefined ? { moves } : { moves, simulations },
+      isAnswer,
+    );
+    return {
+      move: body.move,
+      book: body.book,
+      forced: body.forced,
+      q: body.q,
+      seconds: body.seconds,
+      model: body.model,
+    };
+  }
+
+  /**
+   * The best moves for the side to move, best first: at most `count`, and only one if there is no real
+   * choice (win now, the only block, or the first two moves of a game).
+   */
+  async suggest(
+    moves: Move[],
+    count: number,
+    simulations: number,
+  ): Promise<SuggestedMove[]> {
+    const request = { moves, count, simulations };
+    const { suggestions } = await this.post('suggest', request, isSuggestions);
+    return suggestions.map(({ move, q }) => ({ move, q }));
+  }
+
+  /** One request to the AI service; `isRight` checks the shape of its answer. */
+  private async post<T>(
+    path: string,
+    request: object,
+    isRight: (answer: unknown) => answer is T,
+  ): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.url}/move`, {
+      response = await fetch(`${this.url}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          simulations === undefined ? { moves } : { moves, simulations },
-        ),
+        body: JSON.stringify(request),
         signal: AbortSignal.timeout(this.timeoutMs), // cancels the request if it takes too long
       });
     } catch (e) {
@@ -51,19 +90,12 @@ export class AiClient implements Opponent {
 
     // never trust another program's answer blindly: check its shape before using it
     const body: unknown = await response.json().catch(() => null);
-    if (!isAnswer(body)) {
+    if (!isRight(body)) {
       throw new AiUnavailableError(
         `AI service gave an answer of the wrong shape: ${JSON.stringify(body)}`,
       );
     }
-    return {
-      move: body.move,
-      book: body.book,
-      forced: body.forced,
-      q: body.q,
-      seconds: body.seconds,
-      model: body.model,
-    };
+    return body;
   }
 }
 
@@ -76,13 +108,25 @@ interface Answer {
   model: string;
 }
 
+const isMove = (x: unknown): x is Move =>
+  Array.isArray(x) && x.length === 2 && x.every((v) => Number.isInteger(v));
+
+function isSuggestions(x: unknown): x is { suggestions: SuggestedMove[] } {
+  const list = (x as { suggestions?: unknown } | null)?.suggestions;
+  return (
+    Array.isArray(list) &&
+    list.length > 0 &&
+    list.every((s: Partial<SuggestedMove> | null) => {
+      return isMove(s?.move) && typeof s?.q === 'number';
+    })
+  );
+}
+
 function isAnswer(x: unknown): x is Answer {
   if (typeof x !== 'object' || x === null) return false;
   const a = x as Record<string, unknown>;
   return (
-    Array.isArray(a.move) &&
-    a.move.length === 2 &&
-    a.move.every((v) => Number.isInteger(v)) &&
+    isMove(a.move) &&
     typeof a.book === 'boolean' &&
     typeof a.forced === 'boolean' &&
     (a.q === null || typeof a.q === 'number') &&

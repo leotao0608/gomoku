@@ -12,16 +12,48 @@
 
       <SetupPanel v-else-if="!state.game" :busy="state.thinking" :error="state.error" @start="newGame" />
 
+      <div v-else-if="replay.replay" class="game">
+        <div>
+          <GameBoard
+            :board="replayBoard"
+            :last-move="replayLastMove"
+            :winning-line="replayWinningLine"
+            :human-color="replay.replay.humanColor"
+            :interactive="false"
+            :pending="null"
+            :moves="replayMoves"
+            :show-numbers="prefs.numbers"
+            :suggestions="analysis?.suggestions.map((s) => s.move)"
+          />
+          <ReplaySlider :step="replay.step" :total="total" @go="go" />
+        </div>
+        <ReplayPanel
+          v-model:hints="replay.hints"
+          :replay="replay.replay"
+          :step="replay.step"
+          :curve="curve"
+          :current="currentPoint"
+          :subject="subject"
+          :already-played="alreadyPlayed"
+          :analysis="analysis"
+          :error="replay.hintError"
+          @go="go"
+          @retry="retry"
+          @close="closeReplay"
+        />
+      </div>
+
       <div v-else class="game">
         <GameBoard
           :board="board!"
           :last-move="lastMove"
           :winning-line="winningLine"
           :human-color="state.game.humanColor"
-          :interactive="myTurn && !state.thinking"
+          :interactive="ready"
           :pending="state.pending"
           :moves="moves"
           :show-numbers="prefs.numbers"
+          :suggestions="suggestedMoves"
           @play="play"
         />
         <GameStatus
@@ -30,9 +62,16 @@
           :slow="state.slow"
           :last-ai="state.lastAi"
           :win-rate="humanWinRate"
-          :error="state.error"
+          :can-undo="canUndo"
+          :can-ask="ready && !state.hint"
+          :hinting="state.hinting"
+          :hint="state.hint"
+          :error="state.error ?? replay.error"
           @leave="leave"
           @again="playAgain"
+          @replay="openReplay(state.game.gameId)"
+          @undo="undo"
+          @hint="askHint"
         />
       </div>
     </main>
@@ -60,13 +99,53 @@ import { onMounted, watch } from 'vue';
 import { playStoneSound } from './composables/stoneSound';
 import { useGame } from './composables/useGame';
 import { usePrefs } from './composables/usePrefs';
+import { useReplay } from './composables/useReplay';
+
+const fetcher: typeof fetch = (input, init) => fetch(input, init); // a wrapper: window.fetch must not be called as deps.fetch()
 
 // The page runs twice: on the server (SSR, no localStorage there) and in the browser.
-const { state, myTurn, board, moves, lastMove, winningLine, humanWinRate, resume, newGame, playAgain, play, leave } =
-  useGame({
-    fetch: (input, init) => fetch(input, init), // a wrapper: window.fetch must not be called as deps.fetch()
-    storage: import.meta.client ? window.localStorage : null,
-  });
+const {
+  state,
+  ready,
+  canUndo,
+  board,
+  moves,
+  lastMove,
+  winningLine,
+  humanWinRate,
+  suggestedMoves,
+  resume,
+  newGame,
+  playAgain,
+  play,
+  undo,
+  askHint,
+  leave,
+} = useGame({
+  fetch: fetcher,
+  storage: import.meta.client ? window.localStorage : null,
+});
+
+// the replay of the game that has just ended; while it is open, it is shown instead of the game
+const {
+  state: replay,
+  total,
+  moves: replayMoves,
+  board: replayBoard,
+  lastMove: replayLastMove,
+  winningLine: replayWinningLine,
+  curve,
+  currentPoint,
+  subject,
+  alreadyPlayed,
+  analysis,
+  open: openReplay,
+  close: closeReplay,
+  go,
+  retry,
+} = useReplay({ fetch: fetcher });
+
+watch(() => state.game?.gameId, closeReplay); // another game: an old replay error is no longer of interest
 
 const { prefs, load } = usePrefs(import.meta.client ? window.localStorage : null);
 
@@ -85,7 +164,7 @@ watch(
   (p) => p && clack(),
 );
 watch(
-  () => state.lastAi,
+  () => state.game?.aiMove, // not state.lastAi: that one also changes when you take a move back
   (ai) => ai && clack(),
 );
 </script>

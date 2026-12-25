@@ -9,7 +9,9 @@ import { ThrottlerModule } from '@nestjs/throttler';
  * behind one IP (NAT) shares one budget, so they're not too tight:
  *   POST /api/game/create   CREATE_PER_MINUTE  (on the controller method)
  *   POST /api/game/move     MOVE_PER_MINUTE    (each one is an AI search, ~0.5-1.5 s of CPU)
- *   everything else         OTHER_PER_MINUTE   (GET /api/game/:id is cheap)
+ *   POST /api/game/hint     ANALYSIS_PER_MINUTE (one long AI search)
+ *   GET .../analysis/:move  ANALYSIS_PER_MINUTE (one or two AI searches)
+ *   everything else         OTHER_PER_MINUTE   (no AI search: cheap)
  *   GET /api/health         no limit (Docker asks it every 30 s)
  *
  * RATE_LIMITS=off turns it off, for load tests (tools/load_test.mjs plays many games from ONE address).
@@ -20,6 +22,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 export const MINUTE_MS = 60_000;
 export const CREATE_PER_MINUTE = 15;
 export const MOVE_PER_MINUTE = 40;
+export const ANALYSIS_PER_MINUTE = 30;
 export const OTHER_PER_MINUTE = 120;
 
 export const rateLimitModule = ThrottlerModule.forRoot({

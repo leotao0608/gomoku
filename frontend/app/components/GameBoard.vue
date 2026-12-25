@@ -13,12 +13,15 @@
         class="point"
         :class="pointClass(r, c)"
         :disabled="!interactive || stone !== 0"
-        :aria-label="`${pointName([r, c])}${stone === 1 ? ' black' : stone === 2 ? ' white' : ''}`"
+        :aria-label="`${pointName([r, c])}${stone === 1 ? ' black' : stone === 2 ? ' white' : ''}${rankAt.has(`${r},${c}`) ? `, number ${rankAt.get(`${r},${c}`)} of the AI's suggestions` : ''}`"
         @click="emit('play', r, c)"
       >
         <span v-if="stone !== 0" class="stone" :class="[stone === 1 ? 'black' : 'white', stoneClass(r, c)]">
           <span v-if="showNumbers && numberAt.has(`${r},${c}`)" class="num">{{ numberAt.get(`${r},${c}`) }}</span>
         </span>
+        <span v-else-if="rankAt.has(`${r},${c}`)" class="suggestion" :class="{ first: rankAt.get(`${r},${c}`) === 1 }">{{
+          rankAt.get(`${r},${c}`)
+        }}</span>
         <span v-else-if="interactive" class="stone ghost" :class="humanColor" />
       </button>
     </template>
@@ -39,6 +42,7 @@ const props = defineProps<{
   pending: Move | null; // your stone, not yet confirmed by the server
   moves: Move[]; // every stone in the order played (your pending one last): for the move numbers
   showNumbers: boolean;
+  suggestions?: Move[]; // the moves the AI suggests, best first: marked 1, 2, 3 on their empty points
 }>();
 const emit = defineEmits<{ play: [row: number, col: number] }>();
 
@@ -46,6 +50,8 @@ const STAR_POINTS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
 const winning = computed(() => new Set(props.winningLine.map(([r, c]) => `${r},${c}`)));
 // "row,col" -> its move number (1 = Black's first move)
 const numberAt = computed(() => new Map(props.moves.map(([r, c], i) => [`${r},${c}`, i + 1])));
+// "row,col" -> its place in the suggestions (1 = the best)
+const rankAt = computed(() => new Map((props.suggestions ?? []).map(([r, c], i) => [`${r},${c}`, i + 1])));
 const same = (m: Move | null, r: number, c: number) => !!m && m[0] === r && m[1] === c;
 
 function pointClass(r: number, c: number) {
@@ -206,6 +212,27 @@ function stoneClass(r: number, c: number) {
 }
 .stone.pending {
   opacity: 0.6;
+}
+/* the AI's suggestions: green rings with their rank, not stones (nobody played there) */
+.suggestion {
+  position: absolute;
+  inset: 5%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2.5px solid #1a7f37;
+  border-radius: 50%;
+  background: #eef8f0;
+  color: #1a7f37;
+  font-size: calc(var(--cell) * 0.42);
+  font-weight: 700;
+  line-height: 1;
+}
+.suggestion.first {
+  background: #1a7f37;
+  color: #fff;
 }
 /* the last move: a small red dot in the middle of the stone */
 .stone.last::after {

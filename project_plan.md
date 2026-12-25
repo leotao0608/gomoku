@@ -1310,6 +1310,13 @@ best -> the candidate becomes the best if it wins >= 55%.
     best_r000 with 400 simulations each: 146-48-6 = 74.5% +- 5.5% (~186 Elo; not equal time).
     From round 3 on: 8 training epochs per round (SELFPLAY_EPOCHS). Watch the held-out value error: in the
     4x64's training it was lowest after epoch 5 (0.589, 0.596 after epoch 8), the first place to overfit.
+    -- round 3 (2026-12-24): accepted as best_r003, the first network trained on the 4x64's own games. vs
+    best_r002 109-82-9 = 56.8% +- 6.0% (~47 Elo), vs run1 150-49-1 = 75.3% (round 2's candidate: 64.0%), vs
+    MinMax depth 6 71-1 (run1: 68-4). Defend blunders 4 of 200, as before. No overfitting: held-out loss
+    2.210 -> 2.188, value error 0.571 -> 0.561, both lowest after epoch 8. Games 7.1 h (282/hour with 8
+    processes), training 2.3 h, matches 1.6 h.
+    The MinMax match stays, although 71-1 leaves little room: MinMax is the only opponent with another
+    style (all networks come from the same training), so it would show a new weakness.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU
     is very slow with such numbers. train.py and train_selfplay.py now count them as 0 (same losses).
   - train_selfplay.py measures held-out games in one orientation only, which hid the 4x64's lead (gap

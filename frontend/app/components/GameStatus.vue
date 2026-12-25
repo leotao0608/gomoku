@@ -46,6 +46,21 @@
       </template>
     </div>
 
+    <!-- the AI's best moves for you: only when you ask, and gone after your move -->
+    <div v-if="game.status === 'playing'" class="hint">
+      <div class="line">
+        <button type="button" :disabled="!canAsk" @click="emit('hint')">Show AI suggestions</button>
+        <InfoTip label="About the AI's suggestions">
+          <span class="para">The AI searches this position for you and marks its three best moves on the board.</span>
+          <span class="para">The win rate is your chance if you play that move, as the AI sees it.</span>
+        </InfoTip>
+      </div>
+      <div role="status">
+        <p v-if="hinting" class="muted small">The AI is looking for good moves…</p>
+        <SuggestionList v-else-if="hint" :suggestions="hint.suggestions" />
+      </div>
+    </div>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <!-- game over: the result stays in the headline above, the board keeps the winning five visible -->
@@ -55,16 +70,22 @@
         <button type="button" class="new" :disabled="thinking" @click="emit('again', false)">Play again</button>
         <button type="button" :disabled="thinking" @click="emit('again', true)">Switch colors</button>
         <button type="button" :disabled="thinking" @click="emit('leave')">New game</button>
+        <button type="button" :disabled="thinking" @click="emit('replay')">Replay</button>
       </div>
     </div>
-    <button v-else type="button" class="new" :disabled="thinking" @click="emit('leave')">New game</button>
+    <div v-else class="buttons">
+      <button type="button" :disabled="!canUndo" title="Take back your last move and the AI's answer" @click="emit('undo')">
+        Undo
+      </button>
+      <button type="button" class="new" :disabled="thinking || hinting" @click="emit('leave')">New game</button>
+    </div>
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { pointName } from '../composables/useGame';
-import type { AiMove, GameView } from '../composables/useGame';
+import type { AiMove, GameView, Hint } from '../composables/useGame';
 
 const props = defineProps<{
   game: GameView;
@@ -72,10 +93,14 @@ const props = defineProps<{
   slow: boolean; // thinking for a noticeable time (shows the animated dots)
   lastAi: AiMove | null;
   winRate: number | null; // yours, 0..1
+  canAsk: boolean; // may you ask for suggestions now?
+  canUndo: boolean; // is there a move of yours to take back now?
+  hinting: boolean; // waiting for the suggestions
+  hint: Hint | null; // the suggestions, until you play
   error: string | null;
 }>();
 // again: a new game with the same opponent; swap = with the other color
-const emit = defineEmits<{ leave: []; again: [swap: boolean] }>();
+const emit = defineEmits<{ leave: []; again: [swap: boolean]; replay: []; hint: []; undo: [] }>();
 
 const showWinRate = ref(false);
 
@@ -175,7 +200,8 @@ p {
   flex-wrap: wrap;
   gap: 8px;
 }
-.winrate {
+.winrate,
+.hint {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -183,6 +209,9 @@ p {
   border-radius: 8px;
   background: #fff;
   border: 1px solid #ddd;
+}
+.hint {
+  gap: 10px;
 }
 .bar {
   height: 10px;

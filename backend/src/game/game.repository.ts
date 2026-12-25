@@ -30,6 +30,29 @@ export interface SavedGame {
   moves: Move[]; // in the order they were played
 }
 
+/** What FIND_GAME gives back. */
+interface GameRow {
+  human_color: Color;
+  opponent: OpponentKind;
+  status: Status;
+}
+
+/** One stone of a replay. `q` and `thinkMs` are null for the human's stones; the easy AI has no `q`. */
+export interface ReplayStone {
+  move: Move;
+  q: number | null;
+  thinkMs: number | null;
+}
+
+/** A game to look at again, move by move. */
+export interface Replay {
+  gameId: string;
+  humanColor: Color;
+  opponent: OpponentKind;
+  status: Status;
+  stones: ReplayStone[]; // in the order they were played
+}
+
 /**
  * Save a new game. The values: $1 = id, $2 = human color, $3 = opponent.
  * The other columns are left out: the database fills in their defaults (or NULL).
@@ -79,6 +102,22 @@ const FIND_MOVES = `
 `;
 
 /**
+ * Read the stones of one game for the replay: row_no, col_no, q and think_ms, in the order they
+ * were played.
+ * The value: $1 = game id.
+ */
+const FIND_REPLAY = `SELECT row_no, col_no, q, think_ms FROM moves WHERE game_id = $1 ORDER BY move_no
+`;
+
+/**
+ * Undo: delete the last stones of one game, so that only the first $2 stones stay.
+ * The values: $1 = game id, $2 = how many stones stay.
+ */
+const UNDO_MOVES = `
+  DELETE FROM moves WHERE game_id = $1 AND move_no > $2
+`;
+
+/**
  * All the SQL about games is in this file; the rest of the backend only calls these methods.
  * Without a database (DATABASE_URL not set) nothing is saved, and no saved game is ever found.
  */
@@ -120,14 +159,23 @@ export class GameRepository {
     });
   }
 
+  /**
+   * Take back the last turn (your stone and the AI's answer): only the first `keep` stones stay.
+   * It must delete exactly two stones. If not, something is wrong with the SQL or the game, and the
+   * TRANSACTION brings every stone back.
+   */
+  async undoMoves(gameId: string, keep: number): Promise<void> {
+    if (!this.db.enabled) return;
+    await this.db.transaction(async (client) => {
+      const { rowCount } = await client.query(UNDO_MOVES, [gameId, keep]);
+      if (rowCount !== 2)
+        throw new Error(`undo deleted ${rowCount ?? 'no'} stones, not 2`);
+    });
+  }
+
   /** The saved game with this id, or null if there is none. */
   async findGame(id: string): Promise<SavedGame | null> {
-    if (!this.db.enabled) return null;
-    const [game] = await this.db.query<{
-      human_color: Color;
-      opponent: OpponentKind;
-      status: Status;
-    }>(FIND_GAME, [id]);
+    const game = await this.findRow(id);
     if (!game) return null;
     const moves = await this.db.query<{ row_no: number; col_no: number }>(
       FIND_MOVES,
@@ -140,6 +188,36 @@ export class GameRepository {
       status: game.status,
       moves: moves.map((m): Move => [m.row_no, m.col_no]),
     };
+  }
+
+  /** The same game for the replay: with what the AI thought about each of its moves. */
+  async findReplay(id: string): Promise<Replay | null> {
+    const game = await this.findRow(id);
+    if (!game) return null;
+    const stones = await this.db.query<{
+      row_no: number;
+      col_no: number;
+      q: number | null;
+      think_ms: number | null;
+    }>(FIND_REPLAY, [id]);
+    return {
+      gameId: id,
+      humanColor: game.human_color,
+      opponent: game.opponent,
+      status: game.status,
+      stones: stones.map((s) => ({
+        move: [s.row_no, s.col_no],
+        q: s.q,
+        thinkMs: s.think_ms,
+      })),
+    };
+  }
+
+  /** The row of this game in the table `games`, or null. */
+  private async findRow(id: string): Promise<GameRow | null> {
+    if (!this.db.enabled) return null;
+    const [game] = await this.db.query<GameRow>(FIND_GAME, [id]);
+    return game ?? null;
   }
 
   /** `client`: the connection of the transaction these stones belong to */

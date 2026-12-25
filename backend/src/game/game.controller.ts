@@ -4,21 +4,35 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { AnalysisService } from './analysis.service';
+import type { Analysis, Hint } from './analysis.service';
 import { CreateGameDto } from './dto/create-game.dto';
+import { GameIdDto } from './dto/game-id.dto';
 import { MoveDto } from './dto/move.dto';
 import { GameService } from './game.service';
-import { CREATE_PER_MINUTE, MINUTE_MS, MOVE_PER_MINUTE } from '../rate-limit';
+import {
+  ANALYSIS_PER_MINUTE,
+  CREATE_PER_MINUTE,
+  MINUTE_MS,
+  MOVE_PER_MINUTE,
+} from '../rate-limit';
+import type { Replay } from './game.repository';
 import type { GameView } from './game.service';
 
 /**
  * The game API (all under /api, see src/setup.ts):
  *   POST /api/game/create  {humanColor: "black" | "white", opponent?: "easy" | "medium" | "hard"}  -> 201 GameView
  *   POST /api/game/move    {gameId, row, col}                                            -> 200 GameView
+ *   POST /api/game/undo    {gameId}   take back your last move and the AI's answer           -> 200 GameView
+ *   POST /api/game/hint    {gameId}   the AI's best three moves for you now              -> 200 Hint
  *   GET  /api/game/:id                                                                   -> 200 GameView
+ *   GET  /api/game/:id/replay   every stone, with the AI's estimate and thinking time    -> 200 Replay
+ *   GET  /api/game/:id/analysis/:moveNo   the AI's comment on one of your moves           -> 200 Analysis
  * Errors are normal HTTP errors {statusCode, message, error}, never stack traces:
  *   400 bad request body / illegal move / game over, 404 unknown game, 409 a move is already running,
  *   429 too many requests from your IP (src/rate-limit.ts), 503 the AI or the database is unavailable
@@ -26,7 +40,10 @@ import type { GameView } from './game.service';
  */
 @Controller('game')
 export class GameController {
-  constructor(private readonly games: GameService) {}
+  constructor(
+    private readonly games: GameService,
+    private readonly analysis: AnalysisService,
+  ) {}
 
   @Post('create')
   @Throttle({ default: { limit: CREATE_PER_MINUTE, ttl: MINUTE_MS } })
@@ -41,8 +58,35 @@ export class GameController {
     return this.games.play(dto.gameId, dto.row, dto.col);
   }
 
+  @Post('undo')
+  @HttpCode(200)
+  undo(@Body() dto: GameIdDto): Promise<GameView> {
+    return this.games.undo(dto.gameId);
+  }
+
+  @Post('hint')
+  @Throttle({ default: { limit: ANALYSIS_PER_MINUTE, ttl: MINUTE_MS } })
+  @HttpCode(200)
+  hint(@Body() dto: GameIdDto): Promise<Hint> {
+    return this.analysis.hint(dto.gameId);
+  }
+
   @Get(':id')
   get(@Param('id', new ParseUUIDPipe()) id: string): Promise<GameView> {
     return this.games.get(id);
+  }
+
+  @Get(':id/replay')
+  replay(@Param('id', new ParseUUIDPipe()) id: string): Promise<Replay> {
+    return this.games.replay(id);
+  }
+
+  @Get(':id/analysis/:moveNo')
+  @Throttle({ default: { limit: ANALYSIS_PER_MINUTE, ttl: MINUTE_MS } })
+  analyze(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('moveNo', ParseIntPipe) moveNo: number,
+  ): Promise<Analysis> {
+    return this.analysis.analyze(id, moveNo);
   }
 }

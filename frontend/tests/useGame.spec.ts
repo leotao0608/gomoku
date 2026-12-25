@@ -86,7 +86,7 @@ describe('useGame', () => {
     });
     expect(g.state.game?.gameId).toBe(ID);
     expect(g.myTurn.value).toBe(true);
-    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toEqual({ gameId: ID, q: null });
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toEqual({ gameId: ID, estimates: [] });
   });
 
   it('as White: the AI has already moved, and its move is shown as the last one', async () => {
@@ -216,6 +216,131 @@ describe('useGame', () => {
     expect(g.state.error).toBe('row must not be greater than 14; col must be an integer number');
   });
 
+  // ---------- undo ----------
+
+  describe('undo', () => {
+    const two = view([[7, 7], [6, 6]], { aiMove: ai([6, 6], { q: 0.2 }) });
+    const four = view([[7, 7], [6, 6], [8, 8], [5, 7]], { aiMove: ai([5, 7], { q: 0.6 }) });
+
+    it("takes back your move and the AI's answer, and the win rate of that time is back", async () => {
+      await start();
+      server.answers.push([200, two], [200, four], [200, { ...two, aiMove: null }]);
+      await g.play(7, 7);
+      await g.play(8, 8);
+      expect(g.humanWinRate.value).toBeCloseTo(0.2);
+      await g.undo();
+      expect(server.requests[3]).toEqual({ method: 'POST', url: '/api/game/undo', body: { gameId: ID } });
+      expect(g.moves.value).toEqual([[7, 7], [6, 6]]);
+      expect(g.humanWinRate.value).toBeCloseTo(0.4);
+      expect(g.state.lastAi).toEqual({ move: [6, 6] });
+      expect(g.canPlay(8, 8)).toBe(true);
+      expect(JSON.parse(storage.getItem(STORAGE_KEY)!).estimates).toEqual([{ stones: 2, q: 0.2 }]);
+
+      server.answers.push([200, view([])]);
+      await g.undo();
+      expect(g.humanWinRate.value).toBeNull();
+      expect(g.state.lastAi).toBeNull();
+      expect(g.canUndo.value).toBe(false); // nothing left to take back
+      await g.undo();
+      expect(server.requests).toHaveLength(5);
+    });
+
+    it("the AI's suggestions were for the position before: they disappear", async () => {
+      await start('black', 'medium', two);
+      server.answers.push([200, { moveNo: 3, suggestions: [{ move: [7, 8], rate: 0.6 }] }], [200, view([])]);
+      await g.askHint();
+      await g.undo();
+      expect(g.suggestedMoves.value).toEqual([]);
+    });
+
+    it("while waiting you can't play; if it fails the stones stay", async () => {
+      await start('black', 'medium', two);
+      let answer!: (a: [number, unknown]) => void;
+      server.answers.push(new Promise((resolve) => (answer = resolve)));
+      const undoing = g.undo();
+      expect(g.canPlay(8, 8)).toBe(false);
+      expect(g.canUndo.value).toBe(false);
+      answer(err(503, 'Your move could not be taken back. Please try again.') as [number, unknown]);
+      await undoing;
+      expect(g.state.error).toContain('could not be taken back');
+      expect(g.moves.value).toHaveLength(2);
+      expect(g.canUndo.value).toBe(true);
+    });
+
+    it('not after the game, and not before your first move (as White the AI starts)', async () => {
+      await start('black', 'medium', view([[7, 7], [6, 6]], { status: 'white_won', toMove: null }));
+      expect(g.canUndo.value).toBe(false);
+      const first = view([[7, 7]], { humanColor: 'white', aiColor: 'black', toMove: 'white' });
+      await start('white', 'medium', first);
+      expect(g.canUndo.value).toBe(false);
+    });
+  });
+
+  // ---------- the AI's suggestions ----------
+
+  describe('askHint', () => {
+    const HINT = {
+      moveNo: 3,
+      suggestions: [
+        { move: [7, 8], rate: 0.6 },
+        { move: [8, 8], rate: 0.5 },
+        { move: [5, 5], rate: 0.2 },
+      ],
+    };
+    const position = view([[7, 7], [6, 6]]);
+
+    it('shows the suggested points until you have played', async () => {
+      await start('black', 'medium', position);
+      server.answers.push([200, HINT]);
+      await g.askHint();
+      expect(server.requests[1]).toEqual({ method: 'POST', url: '/api/game/hint', body: { gameId: ID } });
+      expect(g.suggestedMoves.value).toEqual([[7, 8], [8, 8], [5, 5]]);
+      await g.askHint(); // you already have them: not asked again
+      expect(server.requests).toHaveLength(2);
+
+      server.answers.push(err(503, 'Your move could not be saved.'));
+      const failed = g.play(8, 8);
+      expect(g.suggestedMoves.value).toEqual([]); // gone as soon as your stone is on the board
+      await failed;
+      expect(g.suggestedMoves.value).toHaveLength(3); // the move was taken back: still the same position
+
+      server.answers.push([200, view([[7, 7], [6, 6], [8, 8], [5, 7]], { aiMove: ai([5, 7]) })]);
+      await g.play(8, 8);
+      expect(g.state.hint).toBeNull();
+      expect(g.suggestedMoves.value).toEqual([]);
+    });
+
+    it("while the AI is looking for them you can't play, or ask twice", async () => {
+      await start('black', 'medium', position);
+      let answer!: (a: [number, unknown]) => void;
+      server.answers.push(new Promise((resolve) => (answer = resolve)));
+      const asking = g.askHint();
+      expect(g.state.hinting).toBe(true);
+      expect(g.canPlay(8, 8)).toBe(false);
+      await g.askHint();
+      expect(server.requests).toHaveLength(2);
+      answer([200, HINT]);
+      await asking;
+      expect(g.state.hinting).toBe(false);
+      expect(g.canPlay(8, 8)).toBe(true);
+    });
+
+    it('only on your turn', async () => {
+      await start('black', 'medium', view([[7, 7]], { status: 'white_won', toMove: null }));
+      await g.askHint();
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it('the AI is down -> a message, and you can go on playing', async () => {
+      await start('black', 'medium', position);
+      server.answers.push(err(503, 'The AI is unavailable right now.'));
+      await g.askHint();
+      expect(g.state.error).toBe('The AI is unavailable right now.');
+      expect(g.state.hinting).toBe(false);
+      expect(g.canPlay(8, 8)).toBe(true);
+    });
+  });
+
   // ---------- win rate ----------
 
   it("your win rate = 1 - the AI's = (1 - q) / 2, kept through book and forced moves", async () => {
@@ -236,7 +361,7 @@ describe('useGame', () => {
     ]);
     await g.play(7, 6);
     expect(g.humanWinRate.value).toBeCloseTo(0.3); // forced move: the last estimate stays
-    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).q).toBe(0.4);
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).estimates).toEqual([{ stones: 4, q: 0.4 }]);
   });
 
   it('when the game is over the win rate is the result: 100 %, 0 % or 50 %', async () => {
@@ -262,7 +387,7 @@ describe('useGame', () => {
   // ---------- after a page reload ----------
 
   it('resume: the saved game is loaded again, with its last win estimate', async () => {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, q: -0.5 }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, estimates: [{ stones: 2, q: -0.5 }] }));
     server.answers.push([200, view([[7, 7], [6, 6]])]);
     await g.resume();
     expect(server.requests[0]).toMatchObject({ method: 'GET', url: `/api/game/${ID}` });
@@ -280,7 +405,7 @@ describe('useGame', () => {
   });
 
   it('resume a game the server forgot (404) -> start screen, message, save removed', async () => {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, q: null }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, estimates: [] }));
     server.answers.push(err(404, 'No game with this id'));
     await g.resume();
     expect(g.state.game).toBeNull();
@@ -289,7 +414,7 @@ describe('useGame', () => {
   });
 
   it('resume while the server is down: the save is kept for a later reload', async () => {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, q: null }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ gameId: ID, estimates: [] }));
     server.answers.push('offline');
     await g.resume();
     expect(g.state.error).toContain("Can't reach the server");

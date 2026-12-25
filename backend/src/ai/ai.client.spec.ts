@@ -71,6 +71,40 @@ describe('AiClient', () => {
     expect(JSON.parse(init.body as string)).toEqual({ moves: [] });
   });
 
+  describe('suggest', () => {
+    const TWO = [
+      { move: [6, 7], q: 0.3 },
+      { move: [8, 8], q: -0.1 },
+    ];
+
+    it('sends the game to POST /suggest and reads the moves', async () => {
+      fetchSpy.mockResolvedValue(
+        answer(200, { suggestions: TWO, simulations: 400, model: 'run1' }),
+      );
+      expect(await new AiClient().suggest([[7, 7]], 3, 400)).toEqual(TWO);
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('http://ai.test:8000/suggest');
+      expect(JSON.parse(init.body as string)).toEqual({
+        moves: [[7, 7]],
+        count: 3,
+        simulations: 400,
+      });
+    });
+
+    it.each([
+      ['no list', {}],
+      ['an empty list', { suggestions: [] }],
+      ['no q', { suggestions: [{ move: [6, 7] }] }],
+      ['a wrong move', { suggestions: [...TWO, { move: [6], q: 0 }] }],
+      ['null', { suggestions: [null] }],
+    ])('%s -> AiUnavailableError', async (_, body) => {
+      fetchSpy.mockResolvedValue(answer(200, body));
+      await expect(new AiClient().suggest([[7, 7]], 3, 400)).rejects.toThrow(
+        'wrong shape',
+      );
+    });
+  });
+
   it('service not running -> AiUnavailableError', async () => {
     fetchSpy.mockRejectedValue(new TypeError('fetch failed'));
     await expect(new AiClient().chooseMove([])).rejects.toBeInstanceOf(
