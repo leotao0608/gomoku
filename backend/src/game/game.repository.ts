@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import type { OpponentKind } from '../opponents/opponent';
 import type { Status } from './game.service';
@@ -68,13 +69,28 @@ const FIND_MOVES = `
   SELECT row_no, col_no FROM moves WHERE game_id = $1 ORDER BY move_no
 `;
 
-/** All the SQL about games is in this file; the rest of the backend only calls these methods. */
+/**
+ * All the SQL about games is in this file; the rest of the backend only calls these methods.
+ * Without a database (DATABASE_URL not set) nothing is saved, and no saved game is ever found.
+ */
 @Injectable()
 export class GameRepository {
   constructor(private readonly db: DatabaseService) {}
 
-  async insertGame(game: NewGame): Promise<void> {
-    await this.db.query(INSERT_GAME, [game.id, game.humanColor, game.opponent]);
+  /**
+   * Save a new game, together with the stones already on the board (the AI's first move, if you play
+   * White). In one TRANSACTION: a saved game never waits for a first move that was lost.
+   */
+  async insertGame(game: NewGame, stones: NewMove[] = []): Promise<void> {
+    if (!this.db.enabled) return;
+    await this.db.transaction(async (client) => {
+      await client.query(INSERT_GAME, [
+        game.id,
+        game.humanColor,
+        game.opponent,
+      ]);
+      await this.insertStones(client, game.id, stones);
+    });
   }
 
   /**
@@ -86,18 +102,9 @@ export class GameRepository {
     stones: NewMove[],
     status: Status,
   ): Promise<void> {
+    if (!this.db.enabled) return;
     await this.db.transaction(async (client) => {
-      for (const { moveNo, move, q, thinkMs } of stones) {
-        const [row, col] = move;
-        await client.query(INSERT_MOVE, [
-          gameId,
-          moveNo,
-          row,
-          col,
-          q ?? null,
-          thinkMs ?? null,
-        ]);
-      }
+      await this.insertStones(client, gameId, stones);
       if (status !== 'playing') {
         await client.query(FINISH_GAME, [gameId, status]);
       }
@@ -106,6 +113,7 @@ export class GameRepository {
 
   /** The saved game with this id, or null if there is none. */
   async findGame(id: string): Promise<SavedGame | null> {
+    if (!this.db.enabled) return null;
     const [game] = await this.db.query<{
       human_color: Color;
       opponent: OpponentKind;
@@ -123,5 +131,24 @@ export class GameRepository {
       status: game.status,
       moves: moves.map((m): Move => [m.row_no, m.col_no]),
     };
+  }
+
+  /** `client`: the connection of the transaction these stones belong to */
+  private async insertStones(
+    client: PoolClient,
+    gameId: string,
+    stones: NewMove[],
+  ): Promise<void> {
+    for (const { moveNo, move, q, thinkMs } of stones) {
+      const [row, col] = move;
+      await client.query(INSERT_MOVE, [
+        gameId,
+        moveNo,
+        row,
+        col,
+        q ?? null,
+        thinkMs ?? null,
+      ]);
+    }
   }
 }

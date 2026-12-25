@@ -1,6 +1,6 @@
 # backend (NestJS)
 
-The game server: keeps the games (in memory), checks the moves, and asks an AI for its answer:
+The game server: checks the moves, saves the games in PostgreSQL, and asks an AI for its answer:
 Medium and Hard over HTTP (`../ai_service`, network + MCTS; 400 and 1600 simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
 
@@ -16,6 +16,6 @@ npm run test:e2e       # HTTP tests + database tests (skipped without a database
 
 Settings (environment variables): `PORT` (3001), `AI_URL` (http://localhost:8000),
 `AI_TIMEOUT_MS` (30000),
-`DATABASE_URL` (PostgreSQL; empty = no database). On the laptop, copy `.env.example` to `.env` and put your
+`DATABASE_URL` (PostgreSQL; empty = no database: games live only in memory and are gone after a restart). On the laptop, copy `.env.example` to `.env` and put your
 password there. When it starts, the backend applies the files in `migrations/` that the database doesn't have yet.
  The whole app runs with `docker compose up` from the gomoku folder.

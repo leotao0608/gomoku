@@ -21,8 +21,8 @@ import type { GameView } from './game.service';
  *   GET  /api/game/:id                                                                   -> 200 GameView
  * Errors are normal HTTP errors {statusCode, message, error}, never stack traces:
  *   400 bad request body / illegal move / game over, 404 unknown game, 409 a move is already running,
- *   429 too many requests from your IP (src/rate-limit.ts), 503 the AI is unavailable (your move is
- *   taken back)
+ *   429 too many requests from your IP (src/rate-limit.ts), 503 the AI or the database is unavailable
+ *   (your move is taken back)
  */
 @Controller('game')
 export class GameController {
@@ -42,7 +42,7 @@ export class GameController {
   }
 
   @Get(':id')
-  get(@Param('id', new ParseUUIDPipe()) id: string): GameView {
+  get(@Param('id', new ParseUUIDPipe()) id: string): Promise<GameView> {
     return this.games.get(id);
   }
 }

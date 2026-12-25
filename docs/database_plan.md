@@ -1,7 +1,7 @@
 # Database plan (PostgreSQL)
 
-Saved games first, then accounts. Until now a game lives only in the backend's memory
-(`backend/src/game/game.service.ts`): it is gone after a restart or 2 idle hours.
+Saved games first, then accounts. Before this, a game lived only in the backend's memory
+(`backend/src/game/game.service.ts`): it was gone after a restart or 2 idle hours.
 
 ## Decisions (2026-12-24)
 
@@ -46,8 +46,13 @@ Saved games first, then accounts. Until now a game lives only in the backend's m
     still runs, without a database: Docker Compose and CI have none yet.
   - `npm run test:e2e` tests the migrations and the rules of the tables in a real PostgreSQL. Every test makes its
     own schema and deletes it again, so your own tables are never touched. Skipped without a database.
-- [ ] **D3.** GameService saves and loads games (same API). Your move and the AI's answer are saved together
+- [x] **D3.** GameService saves and loads games (same API). Your move and the AI's answer are saved together
   after the AI has answered, so no transaction stays open while it thinks
+  - All the SQL is in `backend/src/game/game.repository.ts`. Games being played stay in memory too; one that
+    isn't there (after a restart, or 2 idle hours) is loaded from the database.
+  - If a turn can't be saved, it is taken back and the player is asked to try again (503). The game is then
+    read from the database again, because after a broken connection only the database knows what was saved.
+  - [ ] Save which network played (`games.ai_model`): still empty
 - [ ] **D4.** Replay: move list and win-rate curve on the website (step 4 of 7h in `project_plan.md`)
 - [ ] **D5.** "My games": a list per browser, without a login
 - [ ] **D6.** Accounts: register, log in, log out

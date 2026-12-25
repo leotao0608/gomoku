@@ -11,6 +11,8 @@ import { AiClient } from '../ai/ai.client';
 import { SIMULATIONS } from '../opponents/opponent';
 import type { AiMove, Opponent, OpponentKind } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
+import { GameRepository } from './game.repository';
+import type { NewMove } from './game.repository';
 import {
   colorToMove,
   gridFromMoves,
@@ -23,7 +25,13 @@ import type { Color, Grid, Move } from './rules';
 
 export type Status = 'playing' | 'black_won' | 'white_won' | 'tie';
 
-/** One game, kept in memory (PostgreSQL comes later). The moves are the truth; the board is rebuilt. */
+/**
+ * One game that is being played. The moves are the truth; the board is rebuilt.
+ *
+ * It is kept in memory while someone plays, and every turn is also saved in the database
+ * (game.repository.ts). A game that isn't in memory (after a restart, or 2 idle hours) is loaded from
+ * there. Without a database, games live only in memory.
+ */
 interface Game {
   id: string;
   humanColor: Color;
@@ -48,8 +56,17 @@ export interface GameView {
   aiMove: AiMove | null; // the AI's answer in this request (null if it didn't move)
 }
 
-export const GAME_TTL_MS = 2 * 60 * 60 * 1000; // games idle for 2 hours are forgotten
+export const GAME_TTL_MS = 2 * 60 * 60 * 1000; // games idle for 2 hours leave the memory
 export const MAX_GAMES = 10_000; // memory guard for a public server
+
+// what the player reads when something behind the backend doesn't work (503)
+const AI_DOWN =
+  'The AI is unavailable right now. Your move was taken back; please try again.';
+const NOT_CREATED = 'The new game could not be saved. Please try again.';
+const NOT_SAVED =
+  'Your move could not be saved, so it was taken back. Please try again.';
+const NOT_LOADED =
+  'Your game could not be loaded right now. Please try again in a moment.';
 
 @Injectable()
 export class GameService {
@@ -60,6 +77,7 @@ export class GameService {
   constructor(
     private readonly ai: AiClient, // medium and hard (the AI service)
     private readonly weak: WeakOpponent, // easy
+    private readonly saved: GameRepository, // the database
   ) {}
 
   /** A new game. If the human plays White, the AI (Black) makes its first move right away. */
@@ -67,43 +85,43 @@ export class GameService {
     humanColor: Color,
     opponent: OpponentKind = 'medium',
   ): Promise<GameView> {
-    this.forgetOldGames();
-    if (this.games.size >= MAX_GAMES) {
-      throw new ServiceUnavailableException(
-        'Too many games are running right now. Please try again later.',
-      );
-    }
+    this.makeRoom();
     const game: Game = {
       id: randomUUID(), // hard to guess, so nobody can play in someone else's game
       humanColor,
       opponent,
       moves: [],
       status: 'playing',
-      busy: false,
+      busy: true,
       lastActive: Date.now(),
     };
     this.games.set(game.id, game);
-    if (humanColor === 'black') return this.view(game, null, null);
-
-    game.busy = true;
     try {
-      const aiMove = await this.aiTurn(game);
+      const aiMove = humanColor === 'white' ? await this.aiTurn(game) : null;
+      await this.saved
+        .insertGame(game, stonesFrom(game, 0, aiMove))
+        .catch((e: unknown) => {
+          throw this.unavailable('saving a new game failed', e, NOT_CREATED);
+        });
       return this.view(game, null, aiMove);
     } catch (e) {
       this.games.delete(game.id); // no half-created game left behind
-      throw this.aiUnavailable(e);
+      throw e;
     } finally {
       game.busy = false;
     }
   }
 
-  get(gameId: string): GameView {
-    return this.view(this.find(gameId), null, null);
+  async get(gameId: string): Promise<GameView> {
+    return this.view(await this.find(gameId), null, null);
   }
 
-  /** The human's move at (row, col), then the AI's answer (unless the game ended). */
+  /**
+   * The human's move at (row, col), then the AI's answer (unless the game ended). Both are saved
+   * together at the end, so the database never has to wait while the AI is thinking.
+   */
   async play(gameId: string, row: number, col: number): Promise<GameView> {
-    const game = this.find(gameId);
+    const game = await this.find(gameId);
     if (game.busy)
       throw new ConflictException(
         'A move is already being processed for this game.',
@@ -120,18 +138,17 @@ export class GameService {
 
     game.lastActive = Date.now();
     const before = game.moves.length;
-    this.place(game, [row, col]);
-    if (game.status !== 'playing') return this.view(game, [row, col], null); // you won, or a full board
-
     game.busy = true;
     try {
-      const aiMove = await this.aiTurn(game);
+      const status = this.place(game, [row, col]);
+      const aiMove = status === 'playing' ? await this.aiTurn(game) : null; // null: you won, or a full board
+      await this.saveTurn(game, before, aiMove);
       return this.view(game, [row, col], aiMove);
     } catch (e) {
       // take your move back too: the game is exactly as before, so the same request can simply be retried
       game.moves.length = before;
       game.status = 'playing';
-      throw this.aiUnavailable(e);
+      throw e;
     } finally {
       game.busy = false;
     }
@@ -139,13 +156,43 @@ export class GameService {
 
   // ---------- helpers ----------
 
-  private find(gameId: string): Game {
-    const game = this.games.get(gameId);
-    if (!game)
+  /** The game from memory, or else from the database. */
+  private async find(anyId: string): Promise<Game> {
+    const gameId = anyId.toLowerCase(); // a UUID in capitals is the same game
+    const inMemory = this.games.get(gameId);
+    if (inMemory) return inMemory;
+
+    const saved = await this.saved.findGame(gameId).catch((e: unknown) => {
+      throw this.unavailable('loading a game failed', e, NOT_LOADED);
+    });
+    if (!saved)
       throw new NotFoundException(
         'No game with this id (it may have expired).',
       );
+    // two requests may have loaded it at the same time: both must use the SAME object, or `busy` is useless
+    const loadedMeanwhile = this.games.get(gameId);
+    if (loadedMeanwhile) return loadedMeanwhile;
+    this.makeRoom();
+    const game: Game = { ...saved, busy: false, lastActive: Date.now() };
+    this.games.set(gameId, game);
     return game;
+  }
+
+  /** Save the stones since move number `before`, and the result if the game is over. */
+  private async saveTurn(
+    game: Game,
+    before: number,
+    aiMove: AiMove | null,
+  ): Promise<void> {
+    try {
+      const stones = stonesFrom(game, before, aiMove);
+      await this.saved.saveTurn(game.id, stones, game.status);
+    } catch (e) {
+      // If the connection broke at the last moment, we can't know whether the turn was saved. So forget
+      // the game here: the next request loads what the database really has.
+      this.games.delete(game.id);
+      throw this.unavailable('saving a turn failed', e, NOT_SAVED);
+    }
   }
 
   private opponentOf(game: Game): Opponent {
@@ -157,40 +204,51 @@ export class GameService {
 
   /** Ask the AI for a move, check it (never trust another program blindly), play it. */
   private async aiTurn(game: Game): Promise<AiMove> {
-    const aiMove = await this.opponentOf(game).chooseMove(
-      game.moves.map((m) => [...m] as Move),
-    );
-    const [row, col] = aiMove.move;
-    if (!isOnBoard(row, col) || gridFromMoves(game.moves)[row][col] !== 0) {
-      throw new Error(`the AI chose an illegal move [${row}, ${col}]`);
+    try {
+      const aiMove = await this.opponentOf(game).chooseMove(
+        game.moves.map((m) => [...m] as Move),
+      );
+      const [row, col] = aiMove.move;
+      if (!isOnBoard(row, col) || gridFromMoves(game.moves)[row][col] !== 0) {
+        throw new Error(`the AI chose an illegal move [${row}, ${col}]`);
+      }
+      this.place(game, [row, col]);
+      return aiMove;
+    } catch (e) {
+      throw this.unavailable('AI failed', e, AI_DOWN);
     }
-    this.place(game, [row, col]);
-    return aiMove;
   }
 
   /** Add a move and update the status: five in a row wins, a full board is a tie. */
-  private place(game: Game, move: Move): void {
+  private place(game: Game, move: Move): Status {
     const color = colorToMove(game.moves.length);
     game.moves.push(move);
     if (makesFive(gridFromMoves(game.moves), move[0], move[1]))
       game.status = `${color}_won`;
     else if (isFull(game.moves.length)) game.status = 'tie';
+    return game.status;
   }
 
   /** The real reason goes to the server log; the player gets a short message without internals. */
-  private aiUnavailable(e: unknown): ServiceUnavailableException {
-    this.logger.error(
-      `AI failed: ${e instanceof Error ? e.message : String(e)}`,
-    );
-    return new ServiceUnavailableException(
-      'The AI is unavailable right now. Your move was taken back; please try again.',
-    );
+  private unavailable(
+    what: string,
+    e: unknown,
+    message: string,
+  ): ServiceUnavailableException {
+    this.logger.error(`${what}: ${reason(e)}`);
+    return new ServiceUnavailableException(message);
   }
 
-  private forgetOldGames(): void {
+  /** Before a game comes into memory: drop the ones nobody plays any more, and refuse if it's still full. */
+  private makeRoom(): void {
     const cutoff = Date.now() - GAME_TTL_MS;
     for (const [id, game] of this.games) {
       if (game.lastActive < cutoff && !game.busy) this.games.delete(id);
+    }
+    if (this.games.size >= MAX_GAMES) {
+      throw new ServiceUnavailableException(
+        'Too many games are running right now. Please try again later.',
+      );
     }
   }
 
@@ -212,4 +270,28 @@ export class GameService {
       aiMove,
     };
   }
+}
+
+/** What went wrong, for the log. A refused connection has an empty message, only a code. */
+function reason(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  return e.message || (e as { code?: string }).code || e.name;
+}
+
+/** The stones after move number `before`, ready to save. If the AI moved, its stone is the last one. */
+function stonesFrom(
+  game: Game,
+  before: number,
+  aiMove: AiMove | null,
+): NewMove[] {
+  const stones = game.moves
+    .slice(before)
+    .map((move, i): NewMove => ({ moveNo: before + i + 1, move }));
+  const last = stones.at(-1);
+  if (aiMove && last) {
+    last.q = aiMove.q;
+    if (aiMove.seconds !== undefined)
+      last.thinkMs = Math.max(0, Math.round(aiMove.seconds * 1000));
+  }
+  return stones;
 }

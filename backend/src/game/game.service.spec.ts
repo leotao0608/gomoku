@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -8,8 +9,10 @@ import { Test } from '@nestjs/testing';
 import { AiClient } from '../ai/ai.client';
 import type { AiMove } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
+import { GameRepository } from './game.repository';
+import type { NewGame, NewMove, SavedGame } from './game.repository';
 import { GAME_TTL_MS, GameService } from './game.service';
-import type { GameView } from './game.service';
+import type { GameView, Status } from './game.service';
 import { SIZE } from './rules';
 import type { Move } from './rules';
 
@@ -34,18 +37,62 @@ class FakeAi {
   }
 }
 
+/**
+ * A fake database: keeps the saved games in a Map, and can fail on purpose. `on = false` behaves like
+ * the real one without DATABASE_URL: nothing is saved or found.
+ */
+class FakeRepository {
+  on = true;
+  error: Error | null = null;
+  breakAfterSaving = false; // the turn is saved, but the answer never arrives
+  games = new Map<string, SavedGame>();
+  stones: NewMove[] = []; // everything saved so far
+
+  async insertGame(game: NewGame, stones: NewMove[] = []): Promise<void> {
+    await this.check();
+    if (!this.on) return;
+    const { id, humanColor, opponent } = game;
+    const saved = { id, humanColor, opponent, moves: [] };
+    this.games.set(id, { ...saved, status: 'playing' });
+    await this.saveTurn(id, stones, 'playing');
+  }
+
+  async saveTurn(id: string, stones: NewMove[], status: Status) {
+    await this.check();
+    if (!this.on) return;
+    const game = this.games.get(id)!;
+    game.moves.push(...stones.map((s) => s.move));
+    game.status = status;
+    this.stones.push(...stones);
+    if (this.breakAfterSaving) throw new Error('connection terminated');
+  }
+
+  async findGame(id: string): Promise<SavedGame | null> {
+    await this.check();
+    const game = this.on ? this.games.get(id) : undefined;
+    return game ? structuredClone(game) : null;
+  }
+
+  private check(): Promise<void> {
+    return this.error ? Promise.reject(this.error) : Promise.resolve();
+  }
+}
+
 describe('GameService', () => {
   let service: GameService;
   let ai: FakeAi;
   let weak: FakeAi;
+  let saved: FakeRepository;
 
   beforeEach(async () => {
     ai = new FakeAi();
     weak = new FakeAi();
-    // Dependency injection: give GameService the fakes instead of the real AiClient / WeakOpponent
+    saved = new FakeRepository();
+    // Dependency injection: give GameService the fakes instead of the real AiClient / WeakOpponent / GameRepository
     const module = await Test.createTestingModule({
       providers: [
         GameService,
+        { provide: GameRepository, useValue: saved },
         { provide: AiClient, useValue: ai },
         { provide: WeakOpponent, useValue: weak },
       ],
@@ -99,6 +146,7 @@ describe('GameService', () => {
     await expect(service.create('white')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
+    expect(saved.games.size).toBe(0);
   });
 
   // ---------- playing ----------
@@ -124,7 +172,7 @@ describe('GameService', () => {
     const { gameId } = await service.create('black');
     ai.answers.push([6, 6]);
     await service.play(gameId, 7, 7);
-    expect(service.get(gameId).moves).toEqual([
+    expect((await service.get(gameId)).moves).toEqual([
       [7, 7],
       [6, 6],
     ]);
@@ -134,7 +182,7 @@ describe('GameService', () => {
     await expect(
       service.play('00000000-0000-4000-8000-000000000000', 7, 7),
     ).rejects.toBeInstanceOf(NotFoundException);
-    expect(() => service.get('nope')).toThrow(NotFoundException);
+    await expect(service.get('nope')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('a taken point or a point off the board -> 400, nothing changes', async () => {
@@ -146,7 +194,7 @@ describe('GameService', () => {
     );
     await expect(service.play(gameId, 6, 6)).rejects.toThrow('already taken');
     await expect(service.play(gameId, 15, 0)).rejects.toThrow('off the board');
-    expect(service.get(gameId).moves).toHaveLength(2);
+    expect((await service.get(gameId)).moves).toHaveLength(2);
     expect(ai.calls).toHaveLength(1);
   });
 
@@ -212,7 +260,7 @@ describe('GameService', () => {
     await expect(service.play(gameId, 7, 7)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(service.get(gameId).moves).toEqual([]); // exactly as before
+    expect((await service.get(gameId)).moves).toEqual([]); // exactly as before
 
     ai.answers.push([6, 6]);
     expect((await service.play(gameId, 7, 7)).moves).toEqual([
@@ -231,7 +279,7 @@ describe('GameService', () => {
     await expect(service.play(gameId, 7, 7)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(service.get(gameId).moves).toEqual([]);
+    expect((await service.get(gameId)).moves).toEqual([]);
   });
 
   it('a second move while the AI is still thinking -> 409', async () => {
@@ -250,13 +298,115 @@ describe('GameService', () => {
     ]);
   });
 
-  // ---------- memory ----------
+  // ---------- memory and database ----------
 
-  it('games idle for longer than GAME_TTL_MS are forgotten', async () => {
+  it('without a database, games idle for longer than GAME_TTL_MS are gone', async () => {
+    saved.on = false;
     jest.useFakeTimers({ now: new Date('2026-12-13T12:00:00Z') });
     const old = await service.create('black');
     jest.setSystemTime(Date.now() + GAME_TTL_MS + 1);
     await service.create('black'); // creating a game clears out old ones
-    expect(() => service.get(old.gameId)).toThrow(NotFoundException);
+    await expect(service.get(old.gameId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('with a database, an old game is loaded again and you can go on playing', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T12:00:00Z') });
+    const { gameId } = await service.create('black', 'hard');
+    ai.answers.push([6, 6], [6, 8]);
+    await service.play(gameId, 7, 7);
+    jest.setSystemTime(Date.now() + GAME_TTL_MS + 1);
+    await service.create('black');
+
+    const game = await service.play(gameId.toUpperCase(), 8, 8);
+    expect(game).toMatchObject({
+      gameId,
+      humanColor: 'black',
+      opponent: 'hard',
+    });
+    expect(game.moves).toHaveLength(4);
+    expect(ai.calls[1]).toEqual([
+      [7, 7],
+      [6, 6],
+      [8, 8],
+    ]);
+    expect(saved.games.get(gameId)?.moves).toEqual(game.moves);
+  });
+
+  it('saves the stones with their numbers, and what the AI thought about its own', async () => {
+    const answer = (move: Move, q: number | null, seconds: number) =>
+      Promise.resolve<AiMove>({ move, q, seconds });
+    ai.answers.push(answer([7, 7], 0.1, 0.0004), answer([6, 6], -0.5, 1.2346));
+    const { gameId } = await service.create('white');
+    await service.play(gameId, 8, 8);
+    expect(saved.stones).toEqual([
+      { moveNo: 1, move: [7, 7], q: 0.1, thinkMs: 0 },
+      { moveNo: 2, move: [8, 8] },
+      { moveNo: 3, move: [6, 6], q: -0.5, thinkMs: 1235 },
+    ]);
+  });
+
+  it('saves nothing when the AI fails', async () => {
+    const { gameId } = await service.create('black');
+    ai.answers.push(new Error('connection refused'));
+    await expect(service.play(gameId, 7, 7)).rejects.toThrow('The AI');
+    expect(saved.stones).toEqual([]);
+  });
+
+  it('a new game that cannot be saved -> 503 with a short message', async () => {
+    saved.error = new Error('password authentication failed');
+    const start = service.create('black');
+    await expect(start).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(start).rejects.toThrow('The new game could not be saved');
+  });
+
+  it('the log says why, even if the error has no message (database switched off)', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+    const off = Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' });
+    saved.error = off;
+    await expect(service.create('black')).rejects.toThrow('could not be saved');
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/ECONNREFUSED/));
+    log.mockRestore();
+  });
+
+  it('a turn that cannot be saved -> 503, taken back, and trying again works', async () => {
+    const { gameId } = await service.create('black');
+    ai.answers.push([6, 6], [6, 6]);
+    saved.error = new Error('connection terminated');
+    const turn = service.play(gameId, 7, 7);
+    await expect(turn).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(turn).rejects.toThrow('could not be saved');
+    await expect(service.get(gameId)).rejects.toThrow('could not be loaded'); // still down
+
+    saved.error = null;
+    expect((await service.get(gameId)).moves).toEqual([]);
+    expect((await service.play(gameId, 7, 7)).moves).toHaveLength(2);
+  });
+
+  it('a turn that WAS saved although the connection broke -> the game goes on after it', async () => {
+    const { gameId } = await service.create('black');
+    ai.answers.push([6, 6]);
+    saved.breakAfterSaving = true;
+    await expect(service.play(gameId, 7, 7)).rejects.toThrow('could not');
+    expect((await service.get(gameId)).moves).toEqual([
+      [7, 7],
+      [6, 6],
+    ]);
+  });
+
+  it('two moves at once in a game that must be loaded first -> one of them gets 409', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    await saved.insertGame({ id, humanColor: 'black', opponent: 'medium' });
+    ai.answers.push([6, 6], [5, 5]);
+    const results = await Promise.allSettled([
+      service.play(id, 7, 7),
+      service.play(id, 8, 8),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(saved.games.get(id)?.moves).toHaveLength(2);
   });
 });
