@@ -276,6 +276,42 @@ describe('useGame', () => {
     });
   });
 
+  it('leave while the AI thinks (you logged out): its answer does not bring the game back', async () => {
+    await start('black', 'medium', view([]));
+    let answer!: (a: [number, unknown]) => void;
+    server.answers.push(new Promise((resolve) => (answer = resolve)));
+    const moving = g.play(7, 7);
+    g.leave();
+    answer([200, view([[7, 7], [6, 6]], { aiMove: ai([6, 6]) })]);
+    await moving;
+    expect(g.state).toMatchObject({ game: null, pending: null, thinking: false, error: null });
+    expect(storage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  // ---------- "My games": go on with an unfinished game ----------
+
+  it('continue: shows the game with the win rate of its last estimate, and saves it for a reload', async () => {
+    const stones = [
+      { move: [7, 7], q: null, thinkMs: null },
+      { move: [6, 6], q: 0.5, thinkMs: 400 },
+    ];
+    server.answers.push([200, view([[7, 7], [6, 6]])], [200, { stones }]);
+    await g.continueGame(ID);
+    expect(server.requests.map((r) => r.url)).toEqual([`/api/game/${ID}`, `/api/game/${ID}/replay`]);
+    expect(g.ready.value).toBe(true);
+    expect(g.state.lastAi).toEqual({ move: [6, 6] });
+    expect(g.humanWinRate.value).toBe(0.25);
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toEqual({ gameId: ID, estimates: [{ stones: 2, q: 0.5 }] });
+  });
+
+  it('continue fails -> a message, and no game is opened', async () => {
+    server.answers.push(err(503, 'Your game could not be loaded right now.'), [200, { stones: [] }]);
+    await g.continueGame(ID);
+    expect(g.state.game).toBeNull();
+    expect(g.state.error).toBe('Your game could not be loaded right now.');
+    expect(g.state.thinking).toBe(false);
+  });
+
   // ---------- the AI's suggestions ----------
 
   describe('askHint', () => {

@@ -1,4 +1,4 @@
-/** One request to the backend's game API (backend/src/game/game.controller.ts), used by useGame and useReplay. */
+/** Requests to the backend, and what the player reads when one fails. */
 
 /** Something went wrong. status: the HTTP status, or 0 if the server couldn't be reached. */
 export class ApiError extends Error {
@@ -10,15 +10,22 @@ export class ApiError extends Error {
   }
 }
 
-export async function callApi<T>(
-  fetcher: typeof fetch,
-  method: 'GET' | 'POST',
-  path: string,
-  body?: object,
-): Promise<T> {
+type Method = 'GET' | 'POST';
+
+/** The game API: backend/src/game/game.controller.ts */
+export function callApi<T>(fetcher: typeof fetch, method: Method, path: string, body?: object): Promise<T> {
+  return call<T>(fetcher, method, `/api/game/${path}`, body);
+}
+
+/** Accounts: backend/src/auth/auth.controller.ts */
+export function callAuth<T>(fetcher: typeof fetch, method: Method, path: string, body?: object): Promise<T> {
+  return call<T>(fetcher, method, `/api/auth/${path}`, body);
+}
+
+async function call<T>(fetcher: typeof fetch, method: Method, url: string, body?: object): Promise<T> {
   let res: Response;
   try {
-    res = await fetcher(`/api/game/${path}`, {
+    res = await fetcher(url, {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -37,10 +44,11 @@ export async function callApi<T>(
 }
 
 /** What the player reads. */
+export function plainErrorText(e: unknown): string {
+  return e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
+}
+
+/** The same for the game API, where 409 always means one thing. */
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.status === 409) return 'Wait for the AI to finish its move.';
-    return e.message;
-  }
-  return 'Something went wrong. Please try again.';
+  return e instanceof ApiError && e.status === 409 ? 'Wait for the AI to finish its move.' : plainErrorText(e);
 }

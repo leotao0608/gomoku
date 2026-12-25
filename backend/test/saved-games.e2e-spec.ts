@@ -2,6 +2,7 @@
  * The whole backend with a real PostgreSQL (test-database.ts): games survive a restart.
  * Run only these: npm run test:e2e -- saved-games
  */
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -187,6 +188,45 @@ describeWithDatabase('Saved games', () => {
 
     await undo({}).expect(400);
     await undo({ gameId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+  });
+
+  it('"My games": each browser sees its own games, the newest first', async () => {
+    const createAs = async (player: string, humanColor: string) =>
+      view(
+        await request(app.getHttpServer())
+          .post('/api/game/create')
+          .set('X-Player-Id', player)
+          .send({ humanColor })
+          .expect(201),
+      ).gameId;
+    const mine = (player: string) =>
+      request(app.getHttpServer())
+        .get('/api/game/mine')
+        .set('X-Player-Id', player);
+    const [me, someoneElse] = [randomUUID(), randomUUID()];
+
+    const first = await createAs(me, 'black');
+    await createAs(someoneElse, 'black');
+    await create('black'); // without an id: in nobody's list
+    answers = [[7, 7]];
+    const second = await createAs(me, 'white');
+    for (const col of [3, 4, 5, 6, 7]) {
+      answers = [[0, col * 2]];
+      await move(first, 9, col).expect(200);
+    }
+    await restart();
+
+    const game = {
+      opponent: 'medium',
+      createdAt: expect.any(String) as string,
+    };
+    const res = await mine(me).expect(200);
+    expect(res.body).toEqual([
+      { ...game, gameId: second, humanColor: 'white', status: 'playing' },
+      { ...game, gameId: first, humanColor: 'black', status: 'black_won' },
+    ]);
+    expect((await mine(someoneElse).expect(200)).body).toHaveLength(1);
+    expect((await mine(randomUUID()).expect(200)).body).toEqual([]);
   });
 
   it('hints while you play, but not after the game', async () => {

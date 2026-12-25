@@ -1,11 +1,13 @@
 # backend (NestJS)
 
-The game server: checks the moves, saves the games in PostgreSQL, and asks an AI for its answer:
+The game server: checks the moves, saves the games and accounts in PostgreSQL, and asks an AI for its answer:
 Medium and Hard over HTTP (`../ai_service`, network + MCTS; 400 and 1600 simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
 
 API (all under `/api`): `POST /game/create`, `POST /game/move`, `POST /game/undo`,
-`POST /game/hint`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
+`POST /game/hint`, `GET /game/mine`, `GET /game/record`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
+Accounts: `GET /auth/me`, `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/password`, `/auth/delete`; see
+`src/auth/auth.controller.ts`. They need a database.
 
 ```powershell
 npm ci                 # once

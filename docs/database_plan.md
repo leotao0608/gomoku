@@ -13,7 +13,7 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   is never edited again: the next change is a new file.
 - **The backend has its own database user** (`gomoku`), not the administrator `postgres`.
 - **The board is not stored**: it is rebuilt from the moves.
-- I write the SQL myself; Claude reviews it and does most of the NestJS wiring.
+- I write the SQL myself; Claude reviews it and does most of the NestJS wiring. (Except D6: Claude wrote all of it.)
 
 ## Tables
 
@@ -26,6 +26,8 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
 | `opponent` | easy / medium / hard |
 | `status` | playing / black_won / white_won / tie (the same words as in the code) |
 | `ai_model` | which network played; empty for easy, which has none |
+| `player_id` | a guest's game: which browser it belongs to; empty for games from before D5 |
+| `user_id` | which account the game belongs to; empty for guests (never both) |
 | `created_at`, `finished_at` | `finished_at` is empty while the game is running |
 
 `moves`: one row per stone
@@ -35,6 +37,23 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
 | `game_id`, `move_no` | together the primary key |
 | `row_no`, `col_no` | 0-14; unique within a game |
 | `q`, `think_ms` | the AI's estimate and time; empty for the human's moves |
+
+`users`: one row per account
+
+| column | meaning |
+|---|---|
+| `id` | a random uuid |
+| `username` | 3-20 letters, digits, `_`, `-`; unique, and "Leo" = "leo" |
+| `password_hash` | never the password itself (`backend/src/auth/password.ts`) |
+| `created_at` | when the account was made |
+
+`sessions`: one row per login (one browser)
+
+| column | meaning |
+|---|---|
+| `token_hash` | the hash of the random token in the browser's cookie |
+| `user_id` | who is logged in with it |
+| `created_at`, `expires_at` | a login lasts 30 days |
 
 ## Steps
 
@@ -75,8 +94,28 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
     (Measured before `/suggest` existed. Now both moves are valued in the same way, which removes most of the noise.)
   - The answers are not saved: opening the same replay again asks the AI again.
   - [ ] Later: a limit for hints, e.g. three per game (needs a counter in `games`; an undo must not give hints back)
-- [ ] **D5.** "My games": a list per browser, without a login
+- [x] **D5.** "My games": a list per browser, without a login
   - Each browser gets a random id, saved with its games (a new column in `games`). The list shows the games
     with that id, and a click opens the replay from D4. After D6, the list can follow the account instead.
-- [ ] **D6.** Accounts: register, log in, log out
+  - The page makes the id up (`frontend/app/composables/player.ts`, kept in localStorage) and sends it in the header
+    `X-Player-Id`. Whoever knows an id can see its games, so it is never in an address (those end up in logs).
+  - `GET /api/game/mine` gives the newest 50 games. "My games" is on the start screen: a finished game opens its
+    replay, an unfinished one goes on where you left it.
+  - Another browser, or cleared browser data = an empty list. Only accounts (D6) can solve that.
+  - [x] `003_add_player_id.sql`: the new column
+  - [x] `INSERT_GAME` saves the id
+  - [x] `FIND_GAMES` finds the games
+  - [ ] Later: a button that shows more games (the list stops at 50)
+  - [ ] Later: show the number of moves, and leave out games without any (needs JOIN and COUNT)
+- [x] **D6.** Accounts: register, log in, log out
+  - Username + password, no email. So a forgotten password can't be reset by the player. Guests can still play.
+  - Games never move: a game belongs to the account that was logged in when it started, or else to the browser. "My
+    games" shows the account's games while logged in, and the browser's own games after logging out.
+  - Passwords: scrypt with a salt, slow on purpose (~0.3 s). At most 10 tries per minute and address.
+  - Logins: a random token in a cookie that scripts can't read (httpOnly) and other websites can't use (SameSite). It
+    is https-only when the site runs on https. The database has only the token's hash.
+  - Change password: logs out all other browsers. Delete account: also deletes its games (ON DELETE CASCADE).
+  - The record (won / lost / draw per level) counts all finished games of the account, above "My games".
+  - On the page: "Sign in / Sign up" or your name in the top right corner, next to the settings. A click on the name
+    opens the account settings and "Sign out". Without a database the page shows nothing about accounts.
 - [ ] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups

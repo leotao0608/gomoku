@@ -103,6 +103,8 @@ describeWithDatabase('Database', () => {
           ai_model: null,
           created_at: expect.any(Date) as Date,
           finished_at: null,
+          player_id: null,
+          user_id: null,
         },
       ]);
     });

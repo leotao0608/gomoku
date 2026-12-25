@@ -125,6 +125,29 @@ describe('Game API (HTTP)', () => {
     await request(app.getHttpServer()).get('/api/game/abc').expect(400);
   });
 
+  it('"My games" needs a player id; without a database the list is empty', async () => {
+    const mine = () => request(app.getHttpServer()).get('/api/game/mine');
+    await mine().expect(400);
+    await mine().set('X-Player-Id', 'me').expect(400);
+    const id = '00000000-0000-4000-8000-000000000000';
+    expect((await mine().set('X-Player-Id', id).expect(200)).body).toEqual([]);
+
+    const player = (value: string) =>
+      create({ humanColor: 'black' }).set('X-Player-Id', value);
+    await player('me').expect(400);
+    await player(id).expect(201);
+  });
+
+  it('without a database there are no accounts, and the page can know that', async () => {
+    const server = app.getHttpServer();
+    const me = await request(server).get('/api/auth/me').expect(200);
+    expect(me.body).toEqual({ available: false, username: null });
+    const account = { username: 'leo', password: 'correct horse' };
+    await request(server).post('/api/auth/register').send(account).expect(503);
+    await request(server).post('/api/auth/login').send(account).expect(503);
+    await request(server).post('/api/auth/logout').expect(204);
+  });
+
   it('a taken point -> 400 with a reason', async () => {
     const { gameId } = view(await create({ humanColor: 'black' }));
     ai.answers.push([6, 6]);

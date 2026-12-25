@@ -7,11 +7,12 @@
  * Talks to the backend (backend/src/game/game.controller.ts):
  *   POST /api/game/create {humanColor, opponent}   POST /api/game/move {gameId, row, col}
  *   POST /api/game/undo {gameId}                   POST /api/game/hint {gameId}
- *   GET  /api/game/:id
+ *   GET  /api/game/:id                             GET  /api/game/:id/replay (useReplay.ts)
  * Errors: {statusCode, message, error}
  */
 import { computed, reactive } from 'vue';
 import { ApiError, callApi, errorText } from './api';
+import type { Replay } from './useReplay';
 
 export const SIZE = 15;
 export type Color = 'black' | 'white';
@@ -134,7 +135,11 @@ export function useGame(deps: Deps) {
     state.lastAi = last && colorOf(moves.length - 1) === aiColor ? { move: last } : null;
   }
 
+  // Counts up whenever you leave a game. An answer that was asked for before that comes too late.
+  let visit = 0;
+
   function forget(message: string | null): void {
+    visit++;
     state.game = null;
     state.hint = null;
     state.lastAi = null;
@@ -179,8 +184,31 @@ export function useGame(deps: Deps) {
     state.error = null;
     state.estimates = [];
     state.lastAi = null;
+    const asked = visit;
     try {
-      show(await call('POST', 'create', { humanColor, opponent }));
+      const game = await call('POST', 'create', { humanColor, opponent });
+      if (asked === visit) show(game);
+    } catch (e) {
+      state.error = errorText(e);
+    } finally {
+      setThinking(false);
+    }
+  }
+
+  /** From "My games": go on with a game that isn't finished. */
+  async function continueGame(gameId: string): Promise<void> {
+    if (state.thinking) return;
+    setThinking(true);
+    state.error = null;
+    try {
+      const path = encodeURIComponent(gameId);
+      // the game itself doesn't say what the AI expected after its moves, the replay does
+      const asked = visit;
+      const [game, { stones }] = await Promise.all([call('GET', path), call<Replay>('GET', `${path}/replay`)]);
+      if (asked !== visit) return;
+      state.estimates = stones.flatMap(({ q }, i) => (q === null ? [] : [{ stones: i + 1, q }]));
+      show(game);
+      findLastAi();
     } catch (e) {
       state.error = errorText(e);
     } finally {
@@ -195,9 +223,12 @@ export function useGame(deps: Deps) {
     state.error = null;
     state.pending = [row, col]; // optimistic: your stone shows at once
     setThinking(true);
+    const asked = visit;
     try {
-      show(await call('POST', 'move', { gameId: game.gameId, row, col }));
+      const answer = await call('POST', 'move', { gameId: game.gameId, row, col });
+      if (asked === visit) show(answer);
     } catch (e) {
+      if (asked !== visit) return;
       const status = e instanceof ApiError ? e.status : 0;
       if (status === 404) return forget('This game has expired. Start a new one.');
       state.error = errorText(e); // 503: the server took the move back, and so do we
@@ -252,7 +283,7 @@ export function useGame(deps: Deps) {
     await newGame(swap ? g.aiColor : g.humanColor, g.opponent);
   }
 
-  /** Back to the start screen (the game stays on the server until it expires). */
+  /** Back to the start screen. The game stays on the server: see "My games". */
   function leave(): void {
     forget(null);
   }
@@ -335,6 +366,7 @@ export function useGame(deps: Deps) {
     resume,
     newGame,
     playAgain,
+    continueGame,
     play,
     undo,
     askHint,

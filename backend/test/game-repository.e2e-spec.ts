@@ -33,7 +33,13 @@ describeWithDatabase('GameRepository', () => {
   describe('insertGame', () => {
     it('saves the game; the database fills in the rest', async () => {
       const id = randomUUID();
-      await games.insertGame({ id, humanColor: 'white', opponent: 'hard' });
+      const playerId = randomUUID();
+      await games.insertGame({
+        id,
+        humanColor: 'white',
+        opponent: 'hard',
+        playerId,
+      });
       expect(await service.query('SELECT * FROM games')).toEqual([
         {
           id,
@@ -43,7 +49,20 @@ describeWithDatabase('GameRepository', () => {
           ai_model: null,
           created_at: expect.any(Date) as Date,
           finished_at: null,
+          player_id: playerId,
+          user_id: null,
         },
+      ]);
+    });
+
+    it('leaves player_id empty if we do not know the player', async () => {
+      await games.insertGame({
+        id: randomUUID(),
+        humanColor: 'black',
+        opponent: 'easy',
+      });
+      expect(await service.query('SELECT player_id FROM games')).toEqual([
+        { player_id: null },
       ]);
     });
 
@@ -277,6 +296,137 @@ describeWithDatabase('GameRepository', () => {
     it('gives null for a game that does not exist', async () => {
       await newGame('black', 'playing');
       expect(await games.findGame(randomUUID())).toBeNull();
+    });
+  });
+
+  describe('findGames', () => {
+    // plain SQL here too, so that these tests only depend on FIND_GAMES
+    const me = randomUUID();
+    /** A game that started on this day of December. */
+    const newGame = async (day: number, player: string | null = me) => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent, status, created_at, player_id)
+         VALUES ($1, 'white', 'hard', 'black_won', $2, $3)`,
+        [id, new Date(Date.UTC(2026, 11, day)), player],
+      );
+      return id;
+    };
+    const ids = async (limit: number) =>
+      (await games.findGames({ playerId: me }, limit)).map((g) => g.gameId);
+
+    it('gives everything the page shows about a game', async () => {
+      const id = await newGame(24);
+      expect(await games.findGames({ playerId: me }, 50)).toEqual([
+        {
+          gameId: id,
+          humanColor: 'white',
+          opponent: 'hard',
+          status: 'black_won',
+          createdAt: new Date('2026-12-24T00:00:00Z'),
+        },
+      ]);
+    });
+
+    it('gives the newest game first', async () => {
+      const second = await newGame(2); // saved in a mixed-up order on purpose
+      const third = await newGame(3);
+      const first = await newGame(1);
+      expect(await ids(50)).toEqual([third, second, first]);
+    });
+
+    it('gives only the games of this player', async () => {
+      const mine = await newGame(1);
+      await newGame(2, randomUUID());
+      await newGame(3, null); // from before there were player ids
+      expect(await ids(50)).toEqual([mine]);
+    });
+
+    it('stops after the limit, and leaves out the oldest games', async () => {
+      await newGame(1);
+      const second = await newGame(2);
+      const third = await newGame(3);
+      expect(await ids(2)).toEqual([third, second]);
+    });
+
+    it('gives an empty list to someone who has not played yet', async () => {
+      expect(await ids(50)).toEqual([]);
+    });
+  });
+
+  describe('the games of an account', () => {
+    // plain SQL here too, so that these tests only depend on FIND_USER_GAMES and FIND_RECORD
+    const newUser = async (username: string): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'x')`,
+        [id, username],
+      );
+      return id;
+    };
+    const newGame = async (
+      userId: string | null,
+      color: string,
+      opponent: string,
+      status: string,
+      day = 1,
+    ): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent, status, created_at, user_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          id,
+          color,
+          opponent,
+          status,
+          new Date(Date.UTC(2026, 11, day)),
+          userId,
+        ],
+      );
+      return id;
+    };
+
+    it('findGames: only the games of this user, the newest first, up to the limit', async () => {
+      const [me, other] = [await newUser('me_'), await newUser('other')];
+      await newGame(me, 'black', 'easy', 'playing', 1);
+      const third = await newGame(me, 'black', 'easy', 'playing', 3);
+      const second = await newGame(me, 'white', 'hard', 'tie', 2);
+      await newGame(other, 'black', 'easy', 'playing', 4);
+      await newGame(null, 'black', 'easy', 'playing', 5);
+      const list = await games.findGames({ userId: me }, 2);
+      expect(list.map((g) => g.gameId)).toEqual([third, second]);
+    });
+
+    it('findRecord: counts won, lost and drawn games from your side, per level', async () => {
+      const [me, other] = [await newUser('me_'), await newUser('other')];
+      await newGame(me, 'black', 'easy', 'black_won');
+      await newGame(me, 'white', 'easy', 'white_won');
+      await newGame(me, 'white', 'easy', 'black_won');
+      await newGame(me, 'black', 'easy', 'tie');
+      await newGame(me, 'black', 'hard', 'white_won');
+      await newGame(me, 'black', 'medium', 'playing'); // not finished: doesn't count
+      await newGame(other, 'black', 'hard', 'black_won');
+      const record = await games.findRecord(me);
+      expect(record).toHaveLength(2);
+      expect(record).toEqual(
+        expect.arrayContaining([
+          { opponent: 'easy', won: 2, lost: 1, drawn: 1 },
+          { opponent: 'hard', won: 0, lost: 1, drawn: 0 },
+        ]),
+      );
+    });
+
+    it('a game never belongs to an account and a browser at the same time', async () => {
+      const game = { humanColor: 'black' as const, opponent: 'easy' as const };
+      const userId = await newUser('me_');
+      const both = {
+        id: randomUUID(),
+        ...game,
+        userId,
+        playerId: randomUUID(),
+      };
+      await expect(games.insertGame(both)).rejects.toThrow(/games_one_owner/);
     });
   });
 

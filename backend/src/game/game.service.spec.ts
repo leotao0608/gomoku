@@ -10,8 +10,16 @@ import { AiClient } from '../ai/ai.client';
 import type { AiMove } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import { GameRepository } from './game.repository';
-import type { NewGame, NewMove, Replay, SavedGame } from './game.repository';
-import { GAME_TTL_MS, GameService } from './game.service';
+import type {
+  GameSummary,
+  LevelRecord,
+  NewGame,
+  NewMove,
+  Owner,
+  Replay,
+  SavedGame,
+} from './game.repository';
+import { GAME_TTL_MS, GAMES_LISTED, GameService } from './game.service';
 import type { GameView, Status } from './game.service';
 import { SIZE } from './rules';
 import type { Move } from './rules';
@@ -47,11 +55,15 @@ class FakeRepository {
   breakAfterSaving = false; // the turn is saved, but the answer never arrives
   games = new Map<string, SavedGame>();
   stones: NewMove[] = []; // everything saved so far
+  owners: Owner[] = []; // who started each game
+  asked: [Owner, number][] = []; // what each call of findGames asked for
+  played: LevelRecord[] = []; // what findRecord answers
 
   async insertGame(game: NewGame, stones: NewMove[] = []): Promise<void> {
     await this.check();
     if (!this.on) return;
     const { id, humanColor, opponent } = game;
+    this.owners.push({ userId: game.userId, playerId: game.playerId });
     const saved = { id, humanColor, opponent, moves: [] };
     this.games.set(id, { ...saved, status: 'playing' });
     await this.saveTurn(id, stones, 'playing');
@@ -83,6 +95,17 @@ class FakeRepository {
     if (!game) return null;
     const { humanColor, opponent, status } = game;
     return { gameId: id, humanColor, opponent, status, stones: [] };
+  }
+
+  async findGames(owner: Owner, limit: number): Promise<GameSummary[]> {
+    await this.check();
+    this.asked.push([owner, limit]);
+    return [];
+  }
+
+  async findRecord(): Promise<LevelRecord[]> {
+    await this.check();
+    return this.played;
   }
 
   private check(): Promise<void> {
@@ -480,6 +503,31 @@ describe('GameService', () => {
       [7, 7],
       [6, 6],
     ]);
+  });
+
+  it('the record has a line for every level, also for those never played', async () => {
+    saved.played = [{ opponent: 'hard', won: 1, lost: 2, drawn: 0 }];
+    const none = { won: 0, lost: 0, drawn: 0 };
+    expect(await service.record('user-1')).toEqual([
+      { opponent: 'easy', ...none },
+      { opponent: 'medium', ...none },
+      { opponent: 'hard', won: 1, lost: 2, drawn: 0 },
+    ]);
+  });
+
+  it('remembers who started a game, and lists only the newest games', async () => {
+    const guest = { playerId: 'browser-1' };
+    await service.create('black', 'easy', guest);
+    await service.create('black', 'easy', { userId: 'user-1' });
+    await service.create('black', 'easy');
+    expect(saved.owners).toEqual([guest, { userId: 'user-1' }, {}]);
+
+    expect(await service.list(guest)).toEqual([]);
+    expect(saved.asked).toEqual([[guest, GAMES_LISTED]]);
+    saved.error = new Error('connect ECONNREFUSED');
+    const list = service.list(guest);
+    await expect(list).rejects.toThrow(ServiceUnavailableException);
+    await expect(list).rejects.toThrow('Your games could not be loaded');
   });
 
   it('a replay: 404 for an unknown game, 503 when the database is down', async () => {

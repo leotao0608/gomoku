@@ -11,8 +11,15 @@ import { AiClient } from '../ai/ai.client';
 import { SIMULATIONS } from '../opponents/opponent';
 import type { AiMove, Opponent, OpponentKind } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
+import { reason } from '../reason';
 import { GameRepository } from './game.repository';
-import type { NewMove, Replay } from './game.repository';
+import type {
+  GameSummary,
+  LevelRecord,
+  NewMove,
+  Owner,
+  Replay,
+} from './game.repository';
 import {
   colorToMove,
   gridFromMoves,
@@ -58,6 +65,8 @@ export interface GameView {
 
 export const GAME_TTL_MS = 2 * 60 * 60 * 1000; // games idle for 2 hours leave the memory
 export const MAX_GAMES = 10_000; // memory guard for a public server
+const LEVELS: OpponentKind[] = ['easy', 'medium', 'hard'];
+export const GAMES_LISTED = 50; // "My games" shows only the newest ones
 
 // what the player reads when something behind the backend doesn't work (503)
 const AI_DOWN =
@@ -68,6 +77,8 @@ const NOT_SAVED =
 const NOT_UNDONE = 'Your move could not be taken back. Please try again.';
 const NOT_LOADED =
   'Your game could not be loaded right now. Please try again in a moment.';
+const NOT_LISTED =
+  'Your games could not be loaded right now. Please try again in a moment.';
 
 @Injectable()
 export class GameService {
@@ -81,10 +92,14 @@ export class GameService {
     private readonly saved: GameRepository, // the database
   ) {}
 
-  /** A new game. If the human plays White, the AI (Black) makes its first move right away. */
+  /**
+   * A new game. If the human plays White, the AI (Black) makes its first move right away.
+   * `owner`: whose "My games" it will be in.
+   */
   async create(
     humanColor: Color,
     opponent: OpponentKind = 'medium',
+    owner: Owner = {},
   ): Promise<GameView> {
     this.makeRoom();
     const game: Game = {
@@ -100,7 +115,7 @@ export class GameService {
     try {
       const aiMove = humanColor === 'white' ? await this.aiTurn(game) : null;
       await this.saved
-        .insertGame(game, stonesFrom(game, 0, aiMove))
+        .insertGame({ ...game, ...owner }, stonesFrom(game, 0, aiMove))
         .catch((e: unknown) => {
           throw this.unavailable('saving a new game failed', e, NOT_CREATED);
         });
@@ -115,6 +130,29 @@ export class GameService {
 
   async get(gameId: string): Promise<GameView> {
     return this.view(await this.find(gameId), null, null);
+  }
+
+  /** The newest games of one account or browser, for the page "My games". */
+  async list(owner: Owner): Promise<GameSummary[]> {
+    return this.saved.findGames(owner, GAMES_LISTED).catch((e: unknown) => {
+      throw this.unavailable('listing the games failed', e, NOT_LISTED);
+    });
+  }
+
+  /** How often this user has won, lost and drawn: one line per level, also for levels never played. */
+  async record(userId: string): Promise<LevelRecord[]> {
+    const played = await this.saved.findRecord(userId).catch((e: unknown) => {
+      throw this.unavailable('counting the games failed', e, NOT_LISTED);
+    });
+    return LEVELS.map(
+      (opponent) =>
+        played.find((line) => line.opponent === opponent) ?? {
+          opponent,
+          won: 0,
+          lost: 0,
+          drawn: 0,
+        },
+    );
   }
 
   /** The game move by move, always from the database: the memory doesn't keep what the AI thought. */
@@ -314,12 +352,6 @@ export class GameService {
       aiMove,
     };
   }
-}
-
-/** What went wrong, for the log. A refused connection has an empty message, only a code. */
-export function reason(e: unknown): string {
-  if (!(e instanceof Error)) return String(e);
-  return e.message || (e as { code?: string }).code || e.name;
 }
 
 /** The stones after move number `before`, ready to save. If the AI moved, its stone is the last one. */

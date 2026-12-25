@@ -11,6 +11,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
  *   POST /api/game/move     MOVE_PER_MINUTE    (each one is an AI search, ~0.5-1.5 s of CPU)
  *   POST /api/game/hint     ANALYSIS_PER_MINUTE (one long AI search)
  *   GET .../analysis/:move  ANALYSIS_PER_MINUTE (one or two AI searches)
+ *   POST /api/auth/...      PASSWORD_PER_MINUTE (requests with a password: nobody should try many)
  *   everything else         OTHER_PER_MINUTE   (no AI search: cheap)
  *   GET /api/health         no limit (Docker asks it every 30 s)
  *
@@ -23,6 +24,7 @@ export const MINUTE_MS = 60_000;
 export const CREATE_PER_MINUTE = 15;
 export const MOVE_PER_MINUTE = 40;
 export const ANALYSIS_PER_MINUTE = 30;
+export const PASSWORD_PER_MINUTE = 10;
 export const OTHER_PER_MINUTE = 120;
 
 export const rateLimitModule = ThrottlerModule.forRoot({

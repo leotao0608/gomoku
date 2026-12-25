@@ -61,7 +61,7 @@
       </div>
     </section>
 
-    <button type="button" class="back" @click="emit('close')">Back to the result</button>
+    <button type="button" class="back" @click="emit('close')">Back</button>
   </aside>
 </template>
 

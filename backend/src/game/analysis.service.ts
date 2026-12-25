@@ -8,7 +8,8 @@ import { AiClient } from '../ai/ai.client';
 import { SIMULATIONS } from '../opponents/opponent';
 import type { AiMove, OpponentKind } from '../opponents/opponent';
 import type { Replay } from './game.repository';
-import { GameService, reason } from './game.service';
+import { reason } from '../reason';
+import { GameService } from './game.service';
 import {
   colorToMove,
   fivePoints,

@@ -2,15 +2,35 @@
   <div class="page">
     <header>
       <h1>DeepFive Gomoku</h1>
-      <div class="settings-corner">
+      <div class="corner">
+        <AccountMenu
+          v-if="account.available"
+          :username="account.username"
+          :busy="account.busy"
+          :error="account.form ? null : account.error"
+          @open="openForm"
+          @logout="logout"
+        />
         <SettingsMenu v-model:numbers="prefs.numbers" v-model:muted="prefs.muted" />
       </div>
     </header>
 
+    <AccountDialog
+      :form="account.form"
+      :username="account.username"
+      :busy="account.busy"
+      :error="account.error"
+      :done="account.done"
+      @close="closeForm"
+      @switch="openForm"
+      @login="login"
+      @register="register"
+      @password="changePassword"
+      @delete="deleteAccount"
+    />
+
     <main>
       <p v-if="state.loading" class="muted">Loading…</p>
-
-      <SetupPanel v-else-if="!state.game" :busy="state.thinking" :error="state.error" @start="newGame" />
 
       <div v-else-if="replay.replay" class="game">
         <div>
@@ -42,6 +62,29 @@
           @close="closeReplay"
         />
       </div>
+
+      <GameList
+        v-else-if="!state.game && list.open"
+        :games="list.games"
+        :record="list.record"
+        :username="account.username"
+        :can-log-in="account.available && !account.username"
+        :loading="list.loading"
+        :busy="replay.loading || state.thinking"
+        :error="list.error ?? replay.error ?? state.error"
+        @replay="openReplay"
+        @continue="continueGame"
+        @close="hideList"
+        @login="openForm('login')"
+      />
+
+      <SetupPanel
+        v-else-if="!state.game"
+        :busy="state.thinking"
+        :error="state.error"
+        @start="newGame"
+        @list="showList"
+      />
 
       <div v-else class="game">
         <GameBoard
@@ -97,13 +140,18 @@
 <script setup lang="ts">
 import { onMounted, watch } from 'vue';
 import { playStoneSound } from './composables/stoneSound';
+import { fetchAsPlayer } from './composables/player';
+import { useAccount } from './composables/useAccount';
 import { useGame } from './composables/useGame';
+import { useMyGames } from './composables/useMyGames';
 import { usePrefs } from './composables/usePrefs';
 import { useReplay } from './composables/useReplay';
 
-const fetcher: typeof fetch = (input, init) => fetch(input, init); // a wrapper: window.fetch must not be called as deps.fetch()
-
 // The page runs twice: on the server (SSR, no localStorage there) and in the browser.
+const storage = import.meta.client ? window.localStorage : null;
+const plainFetch: typeof fetch = (input, init) => fetch(input, init); // a wrapper: window.fetch must not be called as deps.fetch()
+const fetcher = storage ? fetchAsPlayer(plainFetch, storage) : plainFetch;
+
 const {
   state,
   ready,
@@ -117,16 +165,14 @@ const {
   resume,
   newGame,
   playAgain,
+  continueGame,
   play,
   undo,
   askHint,
   leave,
-} = useGame({
-  fetch: fetcher,
-  storage: import.meta.client ? window.localStorage : null,
-});
+} = useGame({ fetch: fetcher, storage });
 
-// the replay of the game that has just ended; while it is open, it is shown instead of the game
+// the replay of the game that has just ended, or of one from "My games"; while it is open, nothing else is shown
 const {
   state: replay,
   total,
@@ -145,13 +191,59 @@ const {
   retry,
 } = useReplay({ fetch: fetcher });
 
-watch(() => state.game?.gameId, closeReplay); // another game: an old replay error is no longer of interest
+// who is logged in, and the forms for it
+const {
+  state: account,
+  load: loadAccount,
+  open: openForm,
+  close: closeForm,
+  login,
+  register,
+  logout,
+  changePassword,
+  deleteAccount,
+} = useAccount({ fetch: fetcher });
 
-const { prefs, load } = usePrefs(import.meta.client ? window.localStorage : null);
+// your games; opened from the start screen
+const { state: list, open: openList, close: closeList, reset: resetList } = useMyGames({ fetch: fetcher });
+
+async function showList(): Promise<void> {
+  state.error = null; // it was about the start screen
+  await loadAccount(); // still logged in? Maybe the login ran out, or the password was changed elsewhere
+  await openList(!!account.username);
+}
+function hideList(): void {
+  state.error = null; // it was about a game in the list
+  closeReplay();
+  closeList();
+}
+watch(
+  () => state.game?.gameId,
+  () => {
+    closeReplay(); // another game: an old replay error is no longer of interest
+    closeList(); // "Continue": when you leave that game, you see the start screen
+  },
+);
+
+// logged in or out: what is on the screen may belong to somebody else now
+watch(
+  () => account.username,
+  (now, before) => {
+    resetList();
+    if (before) {
+      hideList();
+      leave(); // the game stays saved in the account
+    } else if (list.open) void openList(true);
+  },
+  { flush: 'sync' }, // at once, so that showList() goes on only after this
+);
+
+const { prefs, load } = usePrefs(storage);
 
 onMounted(() => {
   // only in the browser: the saved settings, and continue a saved game after a reload
   load();
+  void loadAccount();
   void resume();
 });
 
@@ -191,29 +283,35 @@ body {
   padding: 24px 16px 12px;
 }
 header {
-  position: relative; /* the settings button sits in its top right corner */
-  align-self: stretch; /* as wide as the page, not just the title: so "right" is the page's right */
-  padding: 0 44px; /* room for the 36 px settings button, on both sides so the title stays centered */
+  /* three columns: empty, the title, the buttons. The outer two are equally wide, so the title is in the
+     middle of the page; when the window gets narrow, the empty one gives up its room first. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  align-self: stretch; /* as wide as the page, not just the title */
   margin-bottom: 28px;
-  text-align: center;
 }
-.settings-corner {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%); /* vertically centered on the title */
-  /* transform puts the menu on its own layer: lift that layer above the cards and the board, which
-     come later on the page and would otherwise be drawn over the open panel */
-  z-index: 30;
+.corner {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+  margin-left: 8px;
 }
 h1 {
+  grid-column: 2;
   margin: 0;
   font-size: 2rem;
   letter-spacing: -0.5px;
+  white-space: nowrap;
 }
 @media (max-width: 480px) {
+  /* a phone: the title at the left */
+  header {
+    grid-template-columns: 0 1fr auto;
+  }
   h1 {
-    font-size: 1.6rem; /* "DeepFive Gomoku" on one line next to the settings button */
+    font-size: clamp(1.2rem, 7vw, 1.6rem); /* on one line next to both buttons */
   }
 }
 main {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -9,6 +10,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { AuthService } from '../auth/auth.service';
+import { SessionToken } from '../auth/session';
 import { AnalysisService } from './analysis.service';
 import type { Analysis, Hint } from './analysis.service';
 import { CreateGameDto } from './dto/create-game.dto';
@@ -21,7 +24,8 @@ import {
   MINUTE_MS,
   MOVE_PER_MINUTE,
 } from '../rate-limit';
-import type { Replay } from './game.repository';
+import type { GameSummary, LevelRecord, Replay } from './game.repository';
+import { PlayerId } from './player-id';
 import type { GameView } from './game.service';
 
 /**
@@ -30,9 +34,13 @@ import type { GameView } from './game.service';
  *   POST /api/game/move    {gameId, row, col}                                            -> 200 GameView
  *   POST /api/game/undo    {gameId}   take back your last move and the AI's answer           -> 200 GameView
  *   POST /api/game/hint    {gameId}   the AI's best three moves for you now              -> 200 Hint
+ *   GET  /api/game/mine    your newest games                                             -> 200 GameSummary[]
+ *   GET  /api/game/record  how often you won, lost and drew on each level (accounts only) -> 200 LevelRecord[]
  *   GET  /api/game/:id                                                                   -> 200 GameView
  *   GET  /api/game/:id/replay   every stone, with the AI's estimate and thinking time    -> 200 Replay
  *   GET  /api/game/:id/analysis/:moveNo   the AI's comment on one of your moves           -> 200 Analysis
+ * create and mine: who is playing? If you are logged in, your account (auth/session.ts), otherwise your
+ *   browser (player-id.ts). A game belongs to one of them, and stays there when you log in or out.
  * Errors are normal HTTP errors {statusCode, message, error}, never stack traces:
  *   400 bad request body / illegal move / game over, 404 unknown game, 409 a move is already running,
  *   429 too many requests from your IP (src/rate-limit.ts), 503 the AI or the database is unavailable
@@ -43,12 +51,20 @@ export class GameController {
   constructor(
     private readonly games: GameService,
     private readonly analysis: AnalysisService,
+    private readonly auth: AuthService,
   ) {}
 
   @Post('create')
   @Throttle({ default: { limit: CREATE_PER_MINUTE, ttl: MINUTE_MS } })
-  create(@Body() dto: CreateGameDto): Promise<GameView> {
-    return this.games.create(dto.humanColor, dto.opponent ?? 'medium');
+  async create(
+    @Body() dto: CreateGameDto,
+    @SessionToken() token?: string,
+    @PlayerId(new ParseUUIDPipe({ optional: true })) playerId?: string,
+  ): Promise<GameView> {
+    const { humanColor, opponent = 'medium' } = dto;
+    const user = await this.auth.find(token);
+    const owner = user ? { userId: user.id } : { playerId };
+    return this.games.create(humanColor, opponent, owner);
   }
 
   @Post('move')
@@ -69,6 +85,24 @@ export class GameController {
   @HttpCode(200)
   hint(@Body() dto: GameIdDto): Promise<Hint> {
     return this.analysis.hint(dto.gameId);
+  }
+
+  @Get('mine') // above ':id': Nest takes the first route that fits
+  async mine(
+    @SessionToken() token?: string,
+    @PlayerId(new ParseUUIDPipe({ optional: true })) playerId?: string,
+  ): Promise<GameSummary[]> {
+    const user = await this.auth.find(token);
+    if (user) return this.games.list({ userId: user.id });
+    if (!playerId)
+      throw new BadRequestException('Whose games? X-Player-Id is missing.');
+    return this.games.list({ playerId });
+  }
+
+  @Get('record') // above ':id' too
+  async record(@SessionToken() token?: string): Promise<LevelRecord[]> {
+    const user = await this.auth.require(token);
+    return this.games.record(user.id);
   }
 
   @Get(':id')

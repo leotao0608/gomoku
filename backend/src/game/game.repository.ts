@@ -1,12 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import type { PoolClient } from 'pg';
+import type { PoolClient, QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import type { OpponentKind } from '../opponents/opponent';
 import type { Status } from './game.service';
 import type { Color, Move } from './rules';
 
+/** Whom a game belongs to: an account, or else the browser of a guest (player-id.ts). Never both. */
+export interface Owner {
+  userId?: string;
+  playerId?: string;
+}
+
 /** What we know about a game at the moment someone clicks Play. */
-export interface NewGame {
+export interface NewGame extends Owner {
   id: string;
   humanColor: Color;
   opponent: OpponentKind;
@@ -53,12 +59,36 @@ export interface Replay {
   stones: ReplayStone[]; // in the order they were played
 }
 
+/** One line of "My games". */
+export interface GameSummary {
+  gameId: string;
+  humanColor: Color;
+  opponent: OpponentKind;
+  status: Status;
+  createdAt: Date;
+}
+
+/** How often someone won, lost and drew against one level of the AI. */
+export interface LevelRecord {
+  opponent: OpponentKind;
+  won: number;
+  lost: number;
+  drawn: number;
+}
+
+/** What FIND_GAMES and FIND_USER_GAMES give back for each game. */
+interface GameListRow extends GameRow {
+  id: string;
+  created_at: Date;
+}
+
 /**
- * Save a new game. The values: $1 = id, $2 = human color, $3 = opponent.
+ * Save a new game. The values: $1 = id, $2 = human color, $3 = opponent, $4 = player id (or NULL),
+ * $5 = user id (or NULL).
  * The other columns are left out: the database fills in their defaults (or NULL).
  */
 const INSERT_GAME = `
-  INSERT INTO games (id, human_color, opponent) VALUES ($1, $2, $3)
+  INSERT INTO games (id, human_color, opponent, player_id, user_id) VALUES ($1, $2, $3, $4, $5)
 `;
 
 /**
@@ -90,7 +120,7 @@ const FINISH_GAME = `
  * The value: $1 = game id.
  */
 const FIND_GAME = `
-  SELECT human_color, opponent, status FROM games WHERE id = $1 
+  SELECT human_color, opponent, status FROM games WHERE id = $1
 `;
 
 /**
@@ -107,6 +137,41 @@ const FIND_MOVES = `
  * The value: $1 = game id.
  */
 const FIND_REPLAY = `SELECT row_no, col_no, q, think_ms FROM moves WHERE game_id = $1 ORDER BY move_no
+`;
+
+/**
+ * "My games": the id, human_color, opponent, status and created_at of one player's games, the newest
+ * game first, and at most $2 of them.
+ * The values: $1 = player id, $2 = how many games at most.
+ */
+const FIND_GAMES = `
+  SELECT id, human_color, opponent, status, created_at FROM games
+  WHERE player_id = $1 ORDER BY created_at DESC LIMIT $2
+`;
+
+/**
+ * The same list for someone who is logged in.
+ * The values: $1 = user id, $2 = how many games at most.
+ */
+const FIND_USER_GAMES = `
+  SELECT id, human_color, opponent, status, created_at FROM games
+  WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2
+`;
+
+/**
+ * One user's finished games, counted. GROUP BY makes one group of rows per opponent, and count(*) counts
+ * the rows of a group; FILTER says which of them. You won if the status is your color + '_won'.
+ * (count gives a bigint, which would arrive here as text: ::int makes it a number.)
+ * The value: $1 = user id.
+ */
+const FIND_RECORD = `
+  SELECT opponent,
+    count(*) FILTER (WHERE status = human_color || '_won')::int AS won,
+    count(*) FILTER (WHERE status NOT IN (human_color || '_won', 'tie'))::int AS lost,
+    count(*) FILTER (WHERE status = 'tie')::int AS drawn
+  FROM games
+  WHERE user_id = $1 AND status <> 'playing'
+  GROUP BY opponent
 `;
 
 /**
@@ -136,6 +201,8 @@ export class GameRepository {
         game.id,
         game.humanColor,
         game.opponent,
+        game.playerId ?? null,
+        game.userId ?? null,
       ]);
       await this.insertStones(client, game.id, stones);
     });
@@ -211,6 +278,28 @@ export class GameRepository {
         thinkMs: s.think_ms,
       })),
     };
+  }
+
+  /** The newest games of an account or a guest, the newest first. */
+  async findGames(owner: Owner, limit: number): Promise<GameSummary[]> {
+    if (!this.db.enabled) return [];
+    const { userId, playerId } = owner;
+    const games = userId
+      ? await this.db.query<GameListRow>(FIND_USER_GAMES, [userId, limit])
+      : await this.db.query<GameListRow>(FIND_GAMES, [playerId, limit]);
+    return games.map((g) => ({
+      gameId: g.id,
+      humanColor: g.human_color,
+      opponent: g.opponent,
+      status: g.status,
+      createdAt: g.created_at,
+    }));
+  }
+
+  /** What this user has won and lost, only for the levels with a finished game. */
+  async findRecord(userId: string): Promise<LevelRecord[]> {
+    if (!this.db.enabled) return [];
+    return this.db.query<LevelRecord & QueryResultRow>(FIND_RECORD, [userId]);
   }
 
   /** The row of this game in the table `games`, or null. */

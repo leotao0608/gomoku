@@ -89,6 +89,7 @@
     </fieldset>
 
     <button type="submit" class="play" :disabled="busy">{{ busy ? 'Starting…' : 'Play' }}</button>
+    <button type="button" class="play second" :disabled="busy" @click="emit('list')">My games</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </form>
 </template>
@@ -98,7 +99,7 @@ import { ref } from 'vue';
 import type { Color, OpponentKind } from '../composables/useGame';
 
 defineProps<{ busy: boolean; error: string | null }>();
-const emit = defineEmits<{ start: [color: Color, opponent: OpponentKind] }>();
+const emit = defineEmits<{ start: [color: Color, opponent: OpponentKind]; list: [] }>();
 
 const color = ref<Color>('black');
 const opponent = ref<OpponentKind>('easy');
@@ -220,6 +221,17 @@ input:focus-visible + .card {
 }
 .play:hover:not(:disabled) {
   background: #000;
+}
+.play.second {
+  margin-top: -8px; /* closer to Play than the other parts of the form */
+  padding: 10px;
+  border: 1px solid #2b2b2b;
+  background: transparent;
+  color: #2b2b2b;
+  font-size: 1rem;
+}
+.play.second:hover:not(:disabled) {
+  background: #fff;
 }
 .play:focus-visible {
   outline: 3px solid #2b6cb0;
