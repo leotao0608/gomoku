@@ -90,7 +90,7 @@ const FINISH_GAME = `
  * The value: $1 = game id.
  */
 const FIND_GAME = `
-  SELECT human_color, opponent, status FROM games WHERE id = $1
+  SELECT human_color, opponent, status FROM games WHERE id = $1 
 `;
 
 /**
