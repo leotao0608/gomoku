@@ -56,7 +56,7 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
 | `user_id` | who is logged in with it |
 | `created_at`, `expires_at` | a login lasts 30 days |
 
-`conversations`: one row for each "Contact me" or "Report a bug"
+`conversations`: one row for each "Contact us" or "Report a bug"
 
 | column | meaning |
 |---|---|
@@ -143,16 +143,16 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   - The record (won / lost / draw per level) counts all finished games of the account, above "My games".
   - On the page: "Sign in / Sign up" or your name in the top right corner, next to the settings. A click on the name
     opens "My games", the account settings and "Sign out". Without a database the page shows nothing about accounts.
-- [ ] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups
+- [x] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups
   - [x] Written (2026-12-26): a `db` container (PostgreSQL 18) in `compose.yaml` and `deploy/compose.yaml`. On the server
     the backend's user is not the administrator, and its random password is only in the server's `.env`.
   - [x] CI has a PostgreSQL too: the 100 HTTP and database tests all run there (before, the database ones were skipped).
     CI also starts the server's version, makes a backup, deletes all games and puts the backup back.
   - [x] Backups: `deploy/backup.sh` saves the database every day and keeps two weeks; `deploy/restore.sh` puts one back.
     They are on the same server, so copy them to the laptop as well (`deploy/README.md`).
-  - [ ] First start on the server
+  - [x] First start on the server (2026-12-26). From outside only 22, 80 and 443 answer; 5432 is closed.
 - [x] **D8.** Messages to the site's owner (before D7, because the page needed it)
-  - At the bottom of the page: "Contact me" and "Report a bug?". Guests can write too. Without a database both are
+  - At the bottom of the page: "Contact us" and "Report a bug?". Guests can write too. Without a database both are
     hidden. Only messages between a visitor and the owner: visitors writing to each other would need blocking,
     reporting and somebody who checks the reports.
   - "Messages" in the account menu: visitors see their own conversations with the answers, the owner sees all of them,

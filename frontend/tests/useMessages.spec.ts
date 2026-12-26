@@ -1,5 +1,5 @@
 /**
- * Tests for the forms "Contact me" and "Report a bug" (app/composables/useContact.ts) and for "Messages"
+ * Tests for the forms "Contact us" and "Report a bug" (app/composables/useContact.ts) and for "Messages"
  * (useMessages.ts), with a fake backend. Run: npm test
  */
 import { beforeEach, describe, expect, it } from 'vitest';

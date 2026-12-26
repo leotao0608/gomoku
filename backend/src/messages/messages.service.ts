@@ -36,7 +36,7 @@ export class MessagesService {
 
   constructor(private readonly messages: MessagesRepository) {}
 
-  /** "Contact me" or "Report a bug". */
+  /** "Contact us" or "Report a bug". */
   async send(dto: NewMessageDto, sender: User | null): Promise<void> {
     const { kind, text } = dto;
     const bug = kind === 'bug';

@@ -187,6 +187,37 @@ def test_self_play_game_is_legal():
     assert len(set(moves)) == len(moves)
 
 
+# ---------- stopping early (the website) ----------
+
+def test_stop_early_plays_the_same_moves_with_fewer_simulations():
+    torch.manual_seed(0)
+    model = GomokuNet(filters=8, blocks=1)
+    full, early = NetMCTSPlayer(model, simulations=60), NetMCTSPlayer(model, simulations=60, stop_early=True)
+    b, saved = board_from(QUIET), 0
+    for _ in range(12):
+        move = full.choose(b)
+        assert early.choose(b) == move
+        if full.last["forced"]:
+            break
+        assert full.last["simulations"] == 60               # off by default: all of them
+        saved += 60 - early.last["simulations"]
+        b.play(move)
+    assert saved > 0
+
+
+@pytest.mark.parametrize("visits, left, final", [
+    ([30, 10, 5], 19, True),        # the second one can reach 29 at most
+    ([30, 10, 5], 20, False),       # ... 30: a tie, so not certain
+    ([10, 30, 5], 19, True),        # the order of the moves doesn't matter
+    ([45], 0, False),               # only one move: nothing to choose, search on for a good estimate
+])
+def test_when_the_choice_is_final(visits, left, final):
+    root = Node()
+    root.child_n = np.array(visits)
+    root.n = sum(visits) + 1
+    assert MCTS.decided(root, left) is final
+
+
 # ---------- self-play randomness (stage 4): root noise + temperature ----------
 
 class NoRandom:

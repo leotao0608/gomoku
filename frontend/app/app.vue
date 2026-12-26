@@ -174,7 +174,7 @@
       <!-- messages are kept in the database, so a server without one can't take any -->
       <template v-if="account.available">
         <span aria-hidden="true">·</span>
-        <button type="button" @click="openContact('contact')">Contact me</button>
+        <button type="button" @click="openContact('contact')">Contact us</button>
         <span aria-hidden="true">·</span>
         <button type="button" @click="openContact('bug')">Report a bug?</button>
       </template>

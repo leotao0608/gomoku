@@ -1,5 +1,5 @@
 /**
- * The two forms at the bottom of the page, "Contact me" and "Report a bug", without any HTML (like
+ * The two forms at the bottom of the page, "Contact us" and "Report a bug", without any HTML (like
  * useGame.ts). Guests can use them too. The answers are in useMessages.ts.
  */
 import { reactive } from 'vue';

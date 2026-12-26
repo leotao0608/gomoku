@@ -54,7 +54,7 @@
               A bigger network than Medium's (a ResNet, 4 blocks × 64 filters). It learned from the same
               tournament games, then from 10,000 games of AI self-play, trained for around 22 hours.
             </span>
-            <span class="para">The search covers 1600 simulations per move. (Longer thinking time.)</span>
+            <span class="para">The search covers up to 800 simulations per move. (Longer thinking time.)</span>
           </InfoTip>
         </div>
         <div class="choice">

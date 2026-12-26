@@ -1,6 +1,6 @@
 <template>
   <!--
-    "Contact me" and "Report a bug", in a window over the page. The x, Esc and a click next to the window
+    "Contact us" and "Report a bug", in a window over the page. The x, Esc and a click next to the window
     close it; what you have written stays until it is sent, so a wrong click loses nothing.
   -->
   <dialog

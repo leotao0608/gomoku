@@ -1,7 +1,7 @@
 # backend (NestJS)
 
 The game server: checks the moves, saves the games, accounts and messages in PostgreSQL, and asks an AI for its answer:
-Medium and Hard over HTTP (`../ai_service`, network + MCTS; Hard with a stronger network, 400 and 1600
+Medium and Hard over HTTP (`../ai_service`, network + MCTS; Hard with a stronger network, 400 and 800
 simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
 

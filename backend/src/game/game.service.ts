@@ -69,8 +69,7 @@ const LEVELS: OpponentKind[] = ['easy', 'medium', 'hard'];
 export const GAMES_LISTED = 50; // "My games" shows only the newest ones
 
 // what the player reads when something behind the backend doesn't work (503)
-const AI_DOWN =
-  'The AI is unavailable right now. Your move was taken back; please try again.';
+const AI_DOWN = 'The server is busy, please try again.'; // (the move was taken back)
 const NOT_CREATED = 'The new game could not be saved. Please try again.';
 const NOT_SAVED =
   'Your move could not be saved, so it was taken back. Please try again.';

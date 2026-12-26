@@ -86,12 +86,13 @@ def test_same_move_as_play_py(client, moves, level):
     """The service must play exactly like play.py's player (both are deterministic): catches a swapped
     row/col, a wrong side to move, or the wrong network."""
     model, _ = load_exported(config.SERVE_MODELS[level])
-    reference = BookPlayer(NetMCTSPlayer(model, simulations=100, threads=config.SERVE_THREADS))
+    reference = BookPlayer(NetMCTSPlayer(model, simulations=100, threads=config.SERVE_THREADS, stop_early=True))
+    all_simulations = BookPlayer(NetMCTSPlayer(model, simulations=100, threads=config.SERVE_THREADS))
     board = Board()
     for m in moves:
         board.play(m)
     body = ask(client, moves, simulations=100, level=level).json()
-    assert body["move"] == list(reference.choose(board))
+    assert body["move"] == list(reference.choose(board)) == list(all_simulations.choose(board))
     assert body["q"] == pytest.approx(reference.last["q"], abs=1e-3)    # two networks never agree this closely
     assert body["model"] == NETWORKS[level]
 
@@ -159,10 +160,16 @@ def test_suggests_three_moves_best_first(client, moves):
 def test_suggested_values_are_close_to_a_full_search(client):
     """The second and third move get a real search too: compare with a separate search after each move."""
     moves = [(7, 7), (6, 6), (5, 8), (7, 8), (6, 5), (5, 7), (7, 5)]
+    model, _ = load_exported(config.SERVE_MODELS["medium"])
+    player = NetMCTSPlayer(model, simulations=400, threads=config.SERVE_THREADS)
+    ask(client, moves, simulations=400)      # a normal move first: stopping early must not stay switched on
     for s in suggest(client, moves, simulations=400).json()["suggestions"]:
-        reply = ask(client, moves + [tuple(s["move"])], simulations=400).json()
-        assert reply["forced"] is False
-        assert s["q"] == pytest.approx(-reply["q"], abs=0.12)                # 0.12 = 6 points of win rate
+        board = Board()
+        for m in moves + [tuple(s["move"])]:
+            board.play(m)
+        player.choose(board)
+        assert player.last["forced"] is False
+        assert s["q"] == pytest.approx(-player.last["q"], abs=0.12)          # 0.12 = 6 points of win rate
 
 
 def test_suggest_uses_the_network_of_the_level(client):

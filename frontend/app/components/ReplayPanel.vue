@@ -54,10 +54,9 @@
           <SuggestionList :suggestions="analysis.suggestions" />
         </template>
         <template v-else>
-          <p class="verdict" :class="comment.tone">
-            <span class="mark" aria-hidden="true">{{ comment.mark }}</span> {{ comment.title }}
+          <p class="verdict" :class="verdict.tone">
+            <span class="mark" aria-hidden="true">{{ verdict.mark }}</span> {{ verdict.title }}
           </p>
-          <p class="small">Move {{ subject }}, {{ pointName(played) }}: {{ comment.text }}</p>
           <SuggestionList class="list" :suggestions="analysis.suggestions" :played="played" />
         </template>
       </div>
@@ -69,7 +68,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { outcome, outcomeText, pointName } from '../composables/useGame';
+import { outcome, outcomeText } from '../composables/useGame';
 import type { Analysis, RatePoint, Replay } from '../composables/useReplay';
 
 const props = defineProps<{
@@ -96,30 +95,17 @@ const result = computed(() => {
 
 const played = computed(() => props.replay.stones[(props.subject ?? 1) - 1]!.move);
 
-/** The AI's verdict in words. The mark and the title say it too, not only the color. */
-const comment = computed(() => {
-  const a = props.analysis!;
-  const [best] = a.suggestions;
-  const better = pointName(best!.move);
-  const percent = (rate: number) => `${Math.round(rate * 100)}%`;
-  const drop = `it takes your win rate to ${percent(a.playedRate)}. With ${better} it would be ${percent(best!.rate)}.`;
-  switch (a.verdict) {
-    case 'win':
-      return { tone: 'good', mark: '✓', title: 'Winning move', text: 'five in a row!' };
-    case 'best':
-      return { tone: 'good', mark: '✓', title: 'Best move', text: "it's also the AI's first choice." };
-    case 'good':
-      return { tone: 'good', mark: '✓', title: 'Good move', text: `about as good as the AI's first choice, ${better}.` };
-    case 'inaccurate':
-      return { tone: 'fair', mark: '~', title: 'Not the best move', text: drop };
-    case 'mistake':
-      return { tone: 'bad', mark: '✕', title: 'Mistake', text: drop };
-    case 'missed_win':
-      return { tone: 'bad', mark: '✕', title: 'Missed win', text: `${better} would have made five in a row.` };
-    case 'lost':
-      return { tone: 'neutral', mark: '–', title: 'Already lost', text: 'the AI sees no move that would have saved you here.' };
-  }
-});
+/** The AI's verdict on your move. The mark and the title say it too, not only the color. */
+const VERDICT: Record<Analysis['verdict'], { tone: string; mark: string; title: string }> = {
+  win: { tone: 'good', mark: '✓', title: 'Winning move' },
+  best: { tone: 'good', mark: '✓', title: 'Best move' },
+  good: { tone: 'good', mark: '✓', title: 'Good move' },
+  inaccurate: { tone: 'fair', mark: '~', title: 'Not the best move' },
+  mistake: { tone: 'bad', mark: '✕', title: 'Mistake' },
+  missed_win: { tone: 'bad', mark: '✕', title: 'Missed win' },
+  lost: { tone: 'neutral', mark: '–', title: 'Already lost' },
+};
+const verdict = computed(() => VERDICT[props.analysis!.verdict]);
 </script>
 
 <style scoped>

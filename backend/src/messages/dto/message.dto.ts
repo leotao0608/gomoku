@@ -23,7 +23,7 @@ const Clean = () =>
       : value,
   );
 
-/** "Contact me" needs a name and an email address, a bug report doesn't: checked there only if given. */
+/** "Contact us" needs a name and an email address, a bug report doesn't: checked there only if given. */
 const NeededForContact = (field: 'name' | 'email') =>
   ValidateIf(
     (dto: NewMessageDto) => dto.kind === 'contact' || dto[field] !== undefined,

@@ -26,6 +26,10 @@ Self-play (stage 4) adds two kinds of randomness, both OFF by default (then the 
   instead of always the most visited one, so games don't all go the same way
     player = NetMCTSPlayer(model, noise=config.SELFPLAY_NOISE, temperature_moves=config.SELFPLAY_TEMP_MOVES,
                            seed=1)       # the same seed plays the same game again
+
+The website (stage 3) uses stop_early: the search ends as soon as the most visited move can't be overtaken
+any more. The move is always the same as after all simulations, but ~30% of them are saved. OFF by default:
+self-play learns from the visit counts, so it needs all of them.
 """
 import math
 import time
@@ -73,7 +77,7 @@ class MCTS:
     def __init__(self, model: GomokuNet, simulations: int = config.SIMULATIONS, c_puct: float = config.C_PUCT,
                  fpu_reduction: float = config.FPU_REDUCTION, max_children: int = config.MAX_CHILDREN,
                  noise: float = 0.0, alpha: float = config.SELFPLAY_ALPHA,
-                 rng: np.random.Generator | None = None) -> None:
+                 rng: np.random.Generator | None = None, stop_early: bool = False) -> None:
         self.model = model.eval()
         self.simulations = simulations
         self.c_puct = c_puct
@@ -82,6 +86,7 @@ class MCTS:
         self.noise = noise                          # weight of the root noise; 0 = none
         self.alpha = alpha
         self.rng = rng if rng is not None else np.random.default_rng()
+        self.stop_early = stop_early
         self.network_calls = 0
 
     # ---------- the network ----------
@@ -174,7 +179,7 @@ class MCTS:
     # ---------- a whole search ----------
 
     def search(self, board: Board) -> Node:
-        """Run self.simulations simulations from board (not changed). Return the root."""
+        """Run self.simulations simulations from board (not changed), or fewer with stop_early. Return the root."""
         b = copy_board(board)
         root = Node()
         self.expand(root, b)
@@ -182,10 +187,22 @@ class MCTS:
         if self.noise > 0 and root.expanded and len(root.moves) > 1:
             self.add_noise(root)
         if root.terminal is None:
-            for _ in range(self.simulations):
+            for left in range(self.simulations - 1, -1, -1):
                 self.simulate(root, b)
+                if self.stop_early and self.decided(root, left):
+                    break
         return root
 
+    @staticmethod
+    def decided(root: Node, left: int) -> bool:
+        """
+        Is the choice final, although there are `left` simulations left? Yes if the most visited move is more
+        than `left` visits ahead: even if the second one got all of them, it would still be behind.
+        """
+        if root.n <= left or len(root.child_n) < 2:     # nobody can be that far ahead yet / nothing to choose
+            return False
+        second, first = np.partition(root.child_n, -2)[-2:]
+        return bool(first - second > left)
 
     def add_noise(self, root: Node) -> None:
         """

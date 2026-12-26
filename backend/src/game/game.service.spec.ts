@@ -180,7 +180,7 @@ describe('GameService', () => {
     await service.create('white', 'hard');
     expect(ai.strengths).toEqual([
       { level: 'medium', simulations: 400 },
-      { level: 'hard', simulations: 1600 },
+      { level: 'hard', simulations: 800 },
     ]);
   });
 
@@ -515,7 +515,9 @@ describe('GameService', () => {
   it('saves nothing when the AI fails', async () => {
     const { gameId } = await service.create('black');
     ai.answers.push(new Error('connection refused'));
-    await expect(service.play(gameId, 7, 7)).rejects.toThrow('The AI');
+    await expect(service.play(gameId, 7, 7)).rejects.toThrow(
+      'The server is busy',
+    );
     expect(saved.stones).toEqual([]);
   });
 

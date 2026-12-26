@@ -212,12 +212,12 @@ describe('useReplay', () => {
 
   it('the AI is down -> a message; "Try again" and other moves ask again', async () => {
     await open(WON);
-    onAnalysis = () => Promise.resolve([503, { message: 'The AI is unavailable right now.' }]);
+    onAnalysis = () => Promise.resolve([503, { message: 'The server is busy.' }]);
     r.go(1);
     r.state.hints = true;
     await nextTick();
     await settle();
-    expect(r.state.hintError).toBe('The AI is unavailable right now.');
+    expect(r.state.hintError).toBe('The server is busy.');
     expect(r.analyzing.value).toBe(false);
     onAnalysis = (moveNo) => Promise.resolve([200, about(moveNo)]);
     r.retry();

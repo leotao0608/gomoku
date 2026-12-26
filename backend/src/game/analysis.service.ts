@@ -107,7 +107,7 @@ export class AnalysisService {
       return await work();
     } catch (e) {
       this.logger.error(`analysis failed: ${reason(e)}`);
-      throw new ServiceUnavailableException('The AI is unavailable right now.');
+      throw new ServiceUnavailableException('The server is busy.');
     }
   }
 

@@ -98,10 +98,10 @@ describe('useGame', () => {
   });
 
   it('starting fails (AI down) -> a message, still on the start screen', async () => {
-    server.answers.push(err(503, 'The AI is unavailable right now.'));
+    server.answers.push(err(503, 'The server is busy.'));
     await g.newGame('white', 'medium');
     expect(g.state.game).toBeNull();
-    expect(g.state.error).toBe('The AI is unavailable right now.');
+    expect(g.state.error).toBe('The server is busy.');
   });
 
   it('moves: the stones in the order played, your pending one last (for the move numbers)', async () => {
@@ -177,10 +177,10 @@ describe('useGame', () => {
 
   it('AI unavailable (503): your stone disappears again, a message shows, you can retry', async () => {
     await start();
-    server.answers.push(err(503, 'The AI is unavailable right now. Your move was taken back; please try again.'));
+    server.answers.push(err(503, 'The server is busy, please try again.'));
     await g.play(7, 7);
     expect(g.board.value![7][7]).toBe(0);
-    expect(g.state.error).toContain('unavailable');
+    expect(g.state.error).toBe('The server is busy, please try again.');
     expect(g.canPlay(7, 7)).toBe(true);
 
     server.answers.push([200, view([[7, 7], [6, 6]], { aiMove: ai([6, 6]) })]);
@@ -364,9 +364,9 @@ describe('useGame', () => {
 
     it('the AI is down -> a message, and you can go on playing', async () => {
       await start('black', 'medium', position);
-      server.answers.push(err(503, 'The AI is unavailable right now.'));
+      server.answers.push(err(503, 'The server is busy.'));
       await g.askHint();
-      expect(g.state.error).toBe('The AI is unavailable right now.');
+      expect(g.state.error).toBe('The server is busy.');
       expect(g.state.hinting).toBe(false);
       expect(g.canPlay(8, 8)).toBe(true);
     });

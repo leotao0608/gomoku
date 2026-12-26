@@ -169,8 +169,7 @@ describe('Game API (HTTP)', () => {
     expect(res.body).toEqual({
       statusCode: 503,
       error: 'Service Unavailable',
-      message:
-        'The AI is unavailable right now. Your move was taken back; please try again.',
+      message: 'The server is busy, please try again.',
     });
     expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
   });

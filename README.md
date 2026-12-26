@@ -13,7 +13,7 @@ The AI plays by freestyle rules (no forbidden moves).
 |---|---|---|---|
 | Easy | MinMax, without a neural network | 2 moves ahead | almost instant |
 | Medium | The medium network (`run1`, 4 blocks × 32 filters), trained on tournament games | MCTS, 400 simulations | about 0.5 s |
-| Hard | The strongest network (4 blocks × 64 filters), trained on tournament games and self-play | MCTS, 1600 simulations | about 4 s |
+| Hard | The strongest network (4 blocks × 64 filters), trained on tournament games and self-play | MCTS, 800 simulations | about 1.5 s |
 
 The times are from my laptop. The networks, the search (MCTS) and self-play are explained below.
 
@@ -71,7 +71,7 @@ The first part prefers moves that worked well so far. The second part prefers mo
 
 Some moves don't need the network: if a player can make five in a row with the next move, simple code finds the winning move or the block.
 
-Medium uses 400 simulations per move, and Hard uses 1600.
+Medium uses up to 400 simulations per move, and Hard up to 800. The search stops early when the most visited move can't be overtaken any more.
 
 ## Self-Play
 In self-play, the best network so far plays against itself, and MCTS chooses the moves for both sides (400 simulations per move). Because the search looks ahead, its choice is usually better than the network's first guess. The network then learns from the search:

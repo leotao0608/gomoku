@@ -11,7 +11,7 @@
     <p v-if="conversations && conversations.length === 0" class="muted">
       No messages yet.
       <template v-if="!admin">
-        <button type="button" class="link" @click="emit('contact')">Write to me</button> and you will find the answer here.
+        <button type="button" class="link" @click="emit('contact')">Write to us</button> and you will find the answer here.
       </template>
     </p>
 

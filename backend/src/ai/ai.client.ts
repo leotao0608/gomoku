@@ -7,11 +7,11 @@ import type { AiMove, Opponent, Strength } from '../opponents/opponent';
  *
  * Settings (environment variables, so the code is the same on the laptop and in docker-compose):
  *   AI_URL         where the AI service is        default http://localhost:8000
- *   AI_TIMEOUT_MS  give up after this long         default 30000 (30 s: hard thinks ~8x longer than
+ *   AI_TIMEOUT_MS  give up after this long         default 30000 (30 s: hard thinks ~4x longer than
  *                                                  medium, and waits in line when the server is busy)
  *
  * Anything that goes wrong (service down, too slow, an error answer, an answer of the wrong shape)
- * becomes an AiUnavailableError; GameService turns it into "503: the AI is unavailable, try again".
+ * becomes an AiUnavailableError; GameService turns it into "503: the server is busy, please try again".
  */
 export class AiUnavailableError extends Error {}
 

@@ -14,7 +14,7 @@ export const CATEGORIES = [
 export type Kind = (typeof KINDS)[number];
 export type Category = (typeof CATEGORIES)[number];
 
-/** What somebody wrote with "Contact me" or "Report a bug". */
+/** What somebody wrote with "Contact us" or "Report a bug". */
 export interface NewConversation {
   id: string;
   kind: Kind;

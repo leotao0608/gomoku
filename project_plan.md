@@ -1069,8 +1069,9 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   other load (2.1-3.3 moves/s for the same 10 games): measure on the real server before choosing.
 - **7f.** online: server chosen, HTTPS, firewall (only 22/80/443, SSH keys), containers restart by
   themselves; README with the link and how to run it
-  -- ONLINE since 2026-12-13: https://159-203-35-40.sslip.io (DigitalOcean Droplet "gomoku",
-  159.203.35.40, Toronto TOR1, Ubuntu 24.04, 1 vCPU / 2 GB). Still open: load test on the server,
+  -- ONLINE since 2026-12-13; since 2026-12-26 with the database, accounts and messages, on a new server:
+  https://201-79-49-81.sslip.io (DigitalOcean Droplet "gomoku", 201.79.49.81, Toronto TOR1, Ubuntu 24.04,
+  1 vCPU / 2 GB). Still open: load test on the server (and how long Hard thinks there),
   root README with the link. How it was done:
   - CI job `publish` (main only, after `app` passes): builds the 3 server images, pushes
     ghcr.io/leotao0608/gomoku-{ai,backend,frontend}:latest and :sha-<commit>. The repo is private, so
@@ -1350,6 +1351,15 @@ best -> the candidate becomes the best if it wins >= 55%.
     level to the AI service (`level`), which has one network per level; games.ai_model stores "run1" or
     "best_r004". On the laptop a move takes ~0.5 s on Medium and 4-5 s on Hard. The service asks Windows for
     the fast cores (cnn/fast_cores.py): without that, Hard took 7 s.
+    -- Hard was too slow on the server: 16 s per move on average, and other players waited at most 8 s for their turn
+    (then "busy"; 10 s since then). Two changes (2026-12-26), measured on 65 positions from self-play:
+      - stop early: the search ends when the most visited move can't be overtaken any more (MCTS.decided). Always
+        the same move, ~30% fewer simulations. Its estimate differs by ~1 point of win rate, so hints and replay
+        comments, which compare estimates, still run all simulations. Self-play too: it learns from the visit counts.
+      - 800 simulations instead of 1,600: the same move in 91% of the positions (600: 88%, 400: 78%). Not tested
+        with a match.
+    Together ~1/3 of the time. 86% of the thinking time is the network, so a faster runtime (ONNX, milestone 9)
+    would be the next step.
     Laptop: Lenovo's cooling mode (Fn+Q) limits the CPU. Loud mode: 454 games/hour (quiet: 280-300).
     Copies per round: 29, 31, 27, 48, 73, 85 of 2,000. Still few, but rising.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU

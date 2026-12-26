@@ -2,7 +2,7 @@
 Stage 3: the AI (network + MCTS from stage 2) as a small web service. Only NestJS calls it; it is not
 reachable from the internet.
 
-    POST /move     {"moves": [[7, 7], [7, 8]], "level": "hard", "simulations": 1600}  ->  the move for the side to move
+    POST /move     {"moves": [[7, 7], [7, 8]], "level": "hard", "simulations": 800}  ->  the move for the side to move
     POST /suggest  {"moves": [[7, 7], [7, 8]], "count": 3}          ->  its best moves, best first (a hint)
     GET  /health   is the service up, and which networks it plays with
 
@@ -59,7 +59,8 @@ class MoveResponse(BaseModel):
     q: float | None = Field(description="the AI's expected result after this move, -1 (lost) .. +1 (won); "
                                        "from the search, or one network call for book and forced moves")
     visits: int | None = Field(description="how many simulations went through this move")
-    simulations: int = Field(description="simulations used (after the cap)")
+    simulations: int = Field(description="simulations allowed (after the cap); the search stops earlier when "
+                                         "its choice can't change any more")
     seconds: float
     model: str
 
@@ -121,8 +122,8 @@ class AI:
         self.lock = lock
 
     @contextmanager
-    def turn(self, simulations: int):
-        """`with self.turn(400):` = wait until no other search is running, then search with 400 simulations."""
+    def turn(self, simulations: int, stop_early: bool):
+        """`with self.turn(400, ...):` = wait until no other search is running, then search with 400 simulations."""
         # Wait for our turn, but not forever: after MAX_QUEUE_SECONDS the caller (the backend) is about
         # to give up anyway, so don't search for nobody. Without this, an overloaded service spends its
         # time on requests nobody waits for any more, and then every request is late (load test, 7e).
@@ -130,12 +131,14 @@ class AI:
             raise Busy()
         try:
             self.search.mcts.simulations = simulations
+            self.search.mcts.stop_early = stop_early
             yield
         finally:
             self.lock.release()
 
     def choose(self, board: Board, simulations: int) -> MoveResponse:
-        with self.turn(simulations):
+        # stop early: the same move with ~30% fewer simulations. Its q is a little less exact (~1 point of win rate)
+        with self.turn(simulations, stop_early=True):
             t0 = time.perf_counter()
             move = self.player.choose(board)
             seconds = time.perf_counter() - t0
@@ -154,7 +157,8 @@ class AI:
         one, whose q is then a wild guess. So the other moves are searched further, until each has at
         least a quarter of the simulations (3 moves: about 1.5x the time of a normal search).
         """
-        with self.turn(simulations):
+        # all simulations: here the values matter, because the moves are compared with each other
+        with self.turn(simulations, stop_early=False):
             t0 = time.perf_counter()
             if len(board.history) < 2 or forced_move(board) is not None:    # no search, no real choice
                 move = self.player.choose(board)

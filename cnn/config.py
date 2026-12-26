@@ -98,7 +98,8 @@ SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (run1
 MAX_SIMULATIONS = 1600   # a request asking for more gets this many (protects the server's CPU)
 SERVE_THREADS = 1        # torch threads per search: 4 threads were only 25% faster for 3x the CPU;
                          # to serve more players at once, run more worker processes instead
-MAX_QUEUE_SECONDS = 8.0  # a request that waited this long for its turn answers 503 "busy" without
-                         # searching. Must be below the backend's AI_TIMEOUT_MS (10 s): by then the
-                         # backend has given up, and searching for nobody made a 20-game load test
-                         # collapse (7e: 765 errors, almost no moves).
+MAX_QUEUE_SECONDS = 10.0 # a request that waited this long for its turn answers 503 "busy" without
+                         # searching. This + the longest search (a hint on hard: ~12 s on the server) must
+                         # be below the backend's AI_TIMEOUT_MS (30 s): by then the backend has given
+                         # up, and searching for nobody made a 20-game load test collapse (7e: 765
+                         # errors, almost no moves).
