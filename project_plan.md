@@ -1328,8 +1328,23 @@ best -> the candidate becomes the best if it wins >= 55%.
     = 77.0% (round 4: 77.3%), vs MinMax depth 6 70-2. Held-out loss 2.148 -> 2.144, the smallest gain so far
     (round 3: 0.022, round 4: 0.012); no overfitting (value error 0.556 -> 0.554).
     Measured per round of held-out games: the gap got better on rounds 3-5 (4x64 games, 0.001 to 0.018), but
-    not on rounds 1-2 (4x32 games). So 40% of the training went into games that teach it nothing new. Next:
-    the same training with only rounds 3-5 and 4 epochs (--window 3 --epochs 4).
+    not on rounds 1-2 (4x32 games). So 40% of the training went into games that teach it nothing new.
+    The same training with only rounds 3-5 and 4 epochs, stopped after epoch 1: held-out loss 2.127 -> 2.190.
+    The rise in epoch 1 is as big without the 4x32 games (+0.063, before: +0.042 to +0.055) and small with
+    learning rate 1e-4 (+0.010), so the big first steps cause it, not the old games.
+    Round 6: 2,000 games, trained on the last 4 rounds (SELFPLAY_WINDOW 5 -> 4, only 4x64 games). Round 5's
+    games are still new to best_r004, so half of the training games are new (round 5: a fifth). If it is
+    refused too: 4,000 games per round.
+    -- round 6 (2026-12-26): refused, best_r004 stays. vs best_r004 102-94-4 = 52.0% +- 6.1%, vs run1 154-45-1
+    = 77.3% (rounds 4 and 5: 77.3%, 77.0%), vs MinMax depth 6 69-3. Held-out loss 2.137 -> 2.122 (0.015).
+    322 games/hour in the middle cooling mode.
+    Why it's stuck: measured over all orientations, 80 games per round (rounds 3-6), the candidate's gap is
+    0.569 on games it trained on and 0.581 on unseen ones (best_r004: 0.597 and 0.600). It is almost as far
+    from the search on games it has seen, so more games can't help much. Likely limits: the network's size and
+    the random part of the search, which no network can predict. The winner error didn't clearly improve on
+    unseen games (-0.006 +- 0.008).
+    Speed compared with 4x64: 6x64 1.4x slower, 8x64 1.9x, 4x96 1.8x, 6x96 2.7x (playing and training alike).
+    Freezing the network with PyTorch (jit) makes it only 1.15x faster.
     Laptop: Lenovo's cooling mode (Fn+Q) limits the CPU. Loud mode: 454 games/hour (quiet: 280-300).
     Copies per round: 29, 31, 27, 48, 73, 85 of 2,000. Still few, but rising.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU

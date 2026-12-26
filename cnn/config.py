@@ -72,7 +72,7 @@ SELFPLAY_STALL_MINUTES = 20    # no game finished for this long = a worker proce
                          # (the loop then tries again; without this it would wait forever)
 
 # training on the self-play games (train_selfplay.py)
-SELFPLAY_WINDOW = 5      # train on the last 5 rounds
+SELFPLAY_WINDOW = 4      # train on the last 4 rounds (5 in rounds 0-5; 4 leaves out round 2's 4x32 games)
 SELFPLAY_GOMOCUP_SHARE = 0.2   # share of Gomocup rows in the mix, against forgetting stage 1
 SELFPLAY_EPOCHS = 8      # 4 in rounds 0-2; the epoch that is best on the held-out games is kept
 SELFPLAY_LR = 3e-4       # smaller than LR (1e-3): the network is already trained, only adjust it
