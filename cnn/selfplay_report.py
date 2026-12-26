@@ -80,7 +80,7 @@ def round_row(entry: dict) -> dict:
     a = entry.get("arena")
     if a:
         # while run1 is still the best network, the match against the best IS the match against run1
-        vs_run1 = a.get("vs_run1") or (a["vs_best"] if Path(a["best"]).name == config.SERVE_MODEL.name else None)
+        vs_run1 = a.get("vs_run1") or (a["vs_best"] if Path(a["best"]).name == config.RUN1_MODEL.name else None)
         row |= {"finished": a["finished"], "best_before": Path(a["best"]).stem, "accepted": a["accepted"],
                 **match_columns("vs_best", a["vs_best"]), **match_columns("vs_run1", vs_run1),
                 "elo_vs_run1": elo_difference(vs_run1["score"]) if vs_run1 else None,
@@ -95,7 +95,7 @@ def baseline_row(entries: list[dict], games: dict | None) -> dict:
         row |= match_columns("vs_minimax6", games["games"].get("minimax:6"))
     for e in entries:
         a = e.get("arena")
-        if a and Path(a["best"]).name == config.SERVE_MODEL.name:       # run1 solved the open threes there
+        if a and Path(a["best"]).name == config.RUN1_MODEL.name:       # run1 solved the open threes there
             return row | three_columns(a["open_threes"]["best"])
     return row
 

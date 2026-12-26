@@ -2,9 +2,11 @@
 Stage 3: the AI (network + MCTS from stage 2) as a small web service. Only NestJS calls it; it is not
 reachable from the internet.
 
-    POST /move     {"moves": [[7, 7], [7, 8]], "simulations": 400}  ->  the move for the side to move
+    POST /move     {"moves": [[7, 7], [7, 8]], "level": "hard", "simulations": 1600}  ->  the move for the side to move
     POST /suggest  {"moves": [[7, 7], [7, 8]], "count": 3}          ->  its best moves, best first (a hint)
-    GET  /health   is the service up, and which model it plays with
+    GET  /health   is the service up, and which networks it plays with
+
+Each level has its own network (config.SERVE_MODELS). The number of simulations is a separate choice.
 
 The service remembers nothing between requests (stateless): every request carries the whole game from
 the first move, Black first, as [row, col] 0-based (the same as cnn/board.py). So a restart in the middle
@@ -21,6 +23,8 @@ then open http://127.0.0.1:8000/docs: FastAPI makes a page there to send test re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
@@ -29,6 +33,7 @@ from pydantic import BaseModel, Field
 from cnn import config
 from cnn.board import SIZE, Board
 from cnn.export_model import load_exported
+from cnn.fast_cores import use_fast_cores
 from cnn.mcts_nn import NetMCTSPlayer, Node, copy_board, forced_move
 from cnn.play import BookPlayer
 
@@ -41,6 +46,7 @@ class MoveRequest(BaseModel):
         default_factory=list, max_length=SIZE * SIZE,
         description="every move so far, Black's first move first, as [row, col] 0-based",
         examples=[[[7, 7], [7, 8], [8, 8]]])
+    level: Literal["medium", "hard"] = Field(default="medium", description="which network plays")
     simulations: int | None = Field(
         default=None, ge=1,
         description=f"search simulations (default {config.SERVE_SIMULATIONS}, at most {config.MAX_SIMULATIONS})")
@@ -101,16 +107,18 @@ class Busy(Exception):
 
 
 class AI:
-    """The model, loaded once per process, and the player that uses it."""
+    """One network, loaded once per process, and the player that uses it."""
 
-    def __init__(self) -> None:
-        self.model, self.info = load_exported(config.SERVE_MODEL)
+    def __init__(self, path: Path, lock: threading.Lock) -> None:
+        self.name = path.stem                      # "run1", "best_r004": also stored with every game
+        self.model, _ = load_exported(path)
         self.search = NetMCTSPlayer(self.model, simulations=config.SERVE_SIMULATIONS, threads=config.SERVE_THREADS)
         self.player = BookPlayer(self.search)      # the same player as play.py
         # FastAPI runs plain `def` endpoints in several threads at once, but one search must not run
         # while another one is using the same player: requests take turns (more players at once =
-        # more worker processes, each with its own AI)
-        self.lock = threading.Lock()
+        # more worker processes, each with its own AIs). All levels share one lock, so that one process
+        # never uses more than one CPU core.
+        self.lock = lock
 
     @contextmanager
     def turn(self, simulations: int):
@@ -136,7 +144,7 @@ class AI:
                 info["q"] = self.estimate_after(board, move)
         return MoveResponse(move=move, book=bool(info.get("book")), forced=bool(info.get("forced")),
                             q=info.get("q"), visits=info.get("visits"), simulations=simulations,
-                            seconds=round(seconds, 3), model=self.info["name"])
+                            seconds=round(seconds, 3), model=self.name)
 
     def suggest(self, board: Board, count: int, simulations: int) -> SuggestResponse:
         """
@@ -161,7 +169,7 @@ class AI:
                 found = [best] + [(move, min(q, best[1])) for move, q in others]
             seconds = time.perf_counter() - t0
         return SuggestResponse(suggestions=[Suggestion(move=m, q=round(q, 4)) for m, q in found],
-                               simulations=simulations, seconds=round(seconds, 3), model=self.info["name"])
+                               simulations=simulations, seconds=round(seconds, 3), model=self.name)
 
     def look_further(self, board: Board, root: Node, i: int, visits: int) -> tuple[tuple[int, int], float]:
         """
@@ -202,7 +210,10 @@ class AI:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.ai = AI()             # runs once when the service starts, before the first request
+    # this part runs once when the service starts, before the first request
+    use_fast_cores()                # on a Windows laptop: twice as fast (does nothing on the server)
+    lock = threading.Lock()
+    app.state.ais = {level: AI(path, lock) for level, path in config.SERVE_MODELS.items()}
     yield
 
 
@@ -227,17 +238,17 @@ def answer(request: MoveRequest, search):
 @app.post("/move", response_model=MoveResponse)
 def move(request: MoveRequest, http: Request) -> MoveResponse:
     """The AI's move for the side to move after `moves`."""
-    return answer(request, http.app.state.ai.choose)
+    return answer(request, http.app.state.ais[request.level].choose)
 
 
 @app.post("/suggest", response_model=SuggestResponse)
 def suggest(request: SuggestRequest, http: Request) -> SuggestResponse:
     """The best moves for the side to move after `moves`, best first."""
-    return answer(request, lambda board, simulations: http.app.state.ai.suggest(board, request.count, simulations))
+    ai = http.app.state.ais[request.level]
+    return answer(request, lambda board, simulations: ai.suggest(board, request.count, simulations))
 
 
 @app.get("/health")
 def health(http: Request) -> dict:
-    ai = http.app.state.ai
-    return {"ok": True, "model": ai.info["name"], "epoch": ai.info["epoch"],
+    return {"ok": True, "models": {level: ai.name for level, ai in http.app.state.ais.items()},
             "default_simulations": config.SERVE_SIMULATIONS, "max_simulations": config.MAX_SIMULATIONS}

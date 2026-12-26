@@ -97,7 +97,7 @@ def arena_openings(path: Path, pool, count: int = config.ARENA_OPENINGS) -> list
         records = [json.loads(line) for line in config.RECORDS.open(encoding="utf-8")]
         openings = [{"kind": "gomocup", "moves": o} for o in gomocup_openings(records)][:count]
         seen = {tuple(map(tuple, o["moves"])) for o in openings}
-        extra = pool.imap(_balanced, [(str(config.SERVE_MODEL), i) for i in range(2 * count)])   # some to spare
+        extra = pool.imap(_balanced, [(str(config.RUN1_MODEL), i) for i in range(2 * count)])   # some to spare
         while len(openings) < count:
             moves = next(extra)
             if tuple(moves) not in seen:
@@ -234,8 +234,8 @@ def main() -> None:
 
         report["vs_best"] = run_match(str(candidate), str(best), openings, games_file, pool)
         show("candidate vs best", report["vs_best"])
-        if best != config.SERVE_MODEL:
-            report["vs_run1"] = run_match(str(candidate), str(config.SERVE_MODEL), openings, games_file, pool)
+        if best != config.RUN1_MODEL:
+            report["vs_run1"] = run_match(str(candidate), str(config.RUN1_MODEL), openings, games_file, pool)
             show("candidate vs run1", report["vs_run1"])
         if not args.no_minimax:
             gomocup = [o for o in openings if o["kind"] == "gomocup"]

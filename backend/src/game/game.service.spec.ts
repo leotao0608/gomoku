@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AiClient } from '../ai/ai.client';
-import type { AiMove } from '../opponents/opponent';
+import type { AiMove, Strength } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import { GameRepository } from './game.repository';
 import type {
@@ -31,11 +31,11 @@ import type { Move } from './rules';
 class FakeAi {
   answers: (Move | Error | Promise<AiMove>)[] = [];
   calls: Move[][] = [];
-  simulations: (number | undefined)[] = []; // what each call asked for
+  strengths: (Strength | undefined)[] = []; // what each call asked for
 
-  chooseMove(moves: Move[], simulations?: number): Promise<AiMove> {
+  chooseMove(moves: Move[], strength?: Strength): Promise<AiMove> {
     this.calls.push(moves);
-    this.simulations.push(simulations);
+    this.strengths.push(strength);
     const next = this.answers.shift();
     if (next === undefined)
       return Promise.reject(new Error('the test queued no answer'));
@@ -169,11 +169,14 @@ describe('GameService', () => {
     expect(ai.calls).toHaveLength(0);
   });
 
-  it('medium and hard: the AI service, with 400 and 1600 simulations', async () => {
+  it('medium and hard: the AI service, with another network and more simulations for hard', async () => {
     ai.answers.push([7, 7], [7, 7]);
     await service.create('white', 'medium');
     await service.create('white', 'hard');
-    expect(ai.simulations).toEqual([400, 1600]);
+    expect(ai.strengths).toEqual([
+      { level: 'medium', simulations: 400 },
+      { level: 'hard', simulations: 1600 },
+    ]);
   });
 
   it('as White, if the AI fails: 503 and no game is left behind', async () => {

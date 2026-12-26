@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiClient } from '../ai/ai.client';
-import { SIMULATIONS } from '../opponents/opponent';
+import { STRENGTH } from '../opponents/opponent';
 import type { AiMove, Opponent, OpponentKind } from '../opponents/opponent';
 import { WeakOpponent } from '../opponents/weak.opponent';
 import { reason } from '../reason';
@@ -279,9 +279,9 @@ export class GameService {
 
   private opponentOf(game: Game): Opponent {
     if (game.opponent === 'easy') return this.weak;
-    // medium and hard: the same AI service, only the number of simulations differs
-    const simulations = SIMULATIONS[game.opponent];
-    return { chooseMove: (moves) => this.ai.chooseMove(moves, simulations) };
+    // medium and hard: the same AI service with another network and number of simulations
+    const strength = STRENGTH[game.opponent];
+    return { chooseMove: (moves) => this.ai.chooseMove(moves, strength) };
   }
 
   /** Ask the AI for a move, check it (never trust another program blindly), play it. */

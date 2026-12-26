@@ -960,7 +960,7 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
   -- done. `python -m cnn.export_model`: best.pt 2,294 KB -> models/run1.pt 770 KB, same outputs
   (loads with weights_only=True). ai_service/app.py: FastAPI, model loaded once at startup, the same
   player as play.py (BookPlayer + NetMCTSPlayer, 1 thread), one search at a time per process (a lock).
-  Settings in config.py: SERVE_MODEL, SERVE_SIMULATIONS=400, MAX_SIMULATIONS=1600, SERVE_THREADS=1.
+  Settings in config.py: SERVE_MODEL (since 2026-12-26 SERVE_MODELS), SERVE_SIMULATIONS=400, MAX_SIMULATIONS=1600, SERVE_THREADS=1.
   Tests: 23 in ai_service/tests/test_app.py (incl. same move as play.py's player on 3 positions, full
   board -> 400) + 5 in cnn/tests/test_export_model.py; all 189 Python tests pass. Run by hand with
   `uvicorn ai_service.app:app --port 8000`: /health, /move, 400 / 422 answers and /docs all work;
@@ -1173,8 +1173,8 @@ After 7f: PostgreSQL (save games), accounts, online PvP (old plan in docs/web_pl
 
 #### Stage 4: self-play loop
 
-After the first online version; a new model goes online by replacing models/run1.pt -> models/runN.pt
-and restarting the AI service.
+After the first online version. A new network gets onto the website by changing SERVE_MODELS in
+cnn/config.py (one network per level), copying the file in ai_service/Dockerfile and restarting the AI service.
 
 Decisions (2026-12-21): straight to self-play (no threat check / VCF search first); run on the
 laptop (i5-12500H: 12 cores / 16 threads, 16 GB); keep the network size (ResNet 4 blocks x 32
@@ -1345,6 +1345,11 @@ best -> the candidate becomes the best if it wins >= 55%.
     unseen games (-0.006 +- 0.008).
     Speed compared with 4x64: 6x64 1.4x slower, 8x64 1.9x, 4x96 1.8x, 6x96 2.7x (playing and training alike).
     Freezing the network with PyTorch (jit) makes it only 1.15x faster.
+    -- end of the training (2026-12-26): best_r004 is the final network. On the website, Hard now plays with
+    it (1600 simulations); Medium keeps run1 (400 simulations), Easy keeps MinMax. The backend sends the
+    level to the AI service (`level`), which has one network per level; games.ai_model stores "run1" or
+    "best_r004". On the laptop a move takes ~0.5 s on Medium and 4-5 s on Hard. The service asks Windows for
+    the fast cores (cnn/fast_cores.py): without that, Hard took 7 s.
     Laptop: Lenovo's cooling mode (Fn+Q) limits the CPU. Loud mode: 454 games/hour (quiet: 280-300).
     Copies per round: 29, 31, 27, 48, 73, 85 of 2,000. Still few, but rising.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU

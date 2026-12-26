@@ -46,11 +46,14 @@
             <span class="level" aria-hidden="true">●●●</span>
             <span class="sr-only">Difficulty 3 of 3.</span>
             <span class="title">Hard</span>
-            <span class="sub">Neural network + longer search</span>
+            <span class="sub">Stronger network + longer search</span>
           </label>
           <InfoTip label="About the hard AI">
-            <span class="para"><b>The same neural network + Monte Carlo Tree search</b>:</span>
-            <span class="para">The same network as Medium, but it thinks 4 times longer.</span>
+            <span class="para"><b>A stronger neural network + Monte Carlo Tree search</b>:</span>
+            <span class="para">
+              A bigger network than Medium's (a ResNet, 4 blocks × 64 filters). It learned from the same
+              tournament games, then from 10,000 games of AI self-play, trained for around 22 hours.
+            </span>
             <span class="para">The search covers 1600 simulations per move. (Longer thinking time.)</span>
           </InfoTip>
         </div>

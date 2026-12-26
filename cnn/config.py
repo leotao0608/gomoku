@@ -88,8 +88,13 @@ ARENA_STALL_MINUTES = 60 # like SELFPLAY_STALL_MINUTES; longer, because MinMax d
 ARENA_THREES = 200       # positions of each kind in the open-three test (threes.py)
 
 # ---------- stage 3: the AI service (ai_service/app.py) ----------
-SERVE_MODEL = Path("models/run1.pt")   # written by cnn/export_model.py, committed to git
-SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (~0.5 s on one server vCPU)
+RUN1_MODEL = Path("models/run1.pt")    # the stage 1 network, written by cnn/export_model.py. Never overwritten:
+                         # self-play started from it, and every new network is compared with it
+SERVE_MODELS = {         # the network of each level that uses the AI service; both files are in git
+    "medium": RUN1_MODEL,
+    "hard": Path("models/selfplay/best_r004.pt"),      # stage 4: 4x64, trained by self-play
+}                        # a new file must also be copied in ai_service/Dockerfile
+SERVE_SIMULATIONS = 400  # simulations per move when a request doesn't say (run1: ~0.5 s on one server vCPU)
 MAX_SIMULATIONS = 1600   # a request asking for more gets this many (protects the server's CPU)
 SERVE_THREADS = 1        # torch threads per search: 4 threads were only 25% faster for 3x the CPU;
                          # to serve more players at once, run more worker processes instead

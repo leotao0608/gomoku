@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { Move } from '../game/rules';
-import type { AiMove, Opponent } from '../opponents/opponent';
+import type { AiMove, Opponent, Strength } from '../opponents/opponent';
 
 /**
  * The medium and hard opponents: ask the AI service (ai_service/app.py: network + MCTS) for a move over HTTP.
  *
  * Settings (environment variables, so the code is the same on the laptop and in docker-compose):
  *   AI_URL         where the AI service is        default http://localhost:8000
- *   AI_TIMEOUT_MS  give up after this long         default 30000 (30 s: hard thinks ~4x longer than
+ *   AI_TIMEOUT_MS  give up after this long         default 30000 (30 s: hard thinks ~8x longer than
  *                                                  medium, and waits in line when the server is busy)
  *
  * Anything that goes wrong (service down, too slow, an error answer, an answer of the wrong shape)
@@ -29,12 +29,9 @@ export class AiClient implements Opponent {
   );
   readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS ?? 30000);
 
-  async chooseMove(moves: Move[], simulations?: number): Promise<AiMove> {
-    const body = await this.post(
-      'move',
-      simulations === undefined ? { moves } : { moves, simulations },
-      isAnswer,
-    );
+  /** Without a strength, the service uses its defaults (medium). */
+  async chooseMove(moves: Move[], strength?: Strength): Promise<AiMove> {
+    const body = await this.post('move', { moves, ...strength }, isAnswer);
     return {
       move: body.move,
       book: body.book,
@@ -52,9 +49,9 @@ export class AiClient implements Opponent {
   async suggest(
     moves: Move[],
     count: number,
-    simulations: number,
+    strength: Strength,
   ): Promise<SuggestedMove[]> {
-    const request = { moves, count, simulations };
+    const request = { moves, count, ...strength };
     const { suggestions } = await this.post('suggest', request, isSuggestions);
     return suggestions.map(({ move, q }) => ({ move, q }));
   }

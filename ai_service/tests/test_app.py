@@ -1,6 +1,6 @@
 """
 Tests for ai_service/app.py. FastAPI's TestClient sends HTTP requests straight to the app, without a real
-server or network, so these run like normal function tests. They use the real model (models/run1.pt).
+server or network, so these run like normal function tests. They use the real networks (cnn/config.py SERVE_MODELS).
 Run from the gomoku folder (venv active):
     python -m pytest ai_service/tests
 """
@@ -14,18 +14,22 @@ from cnn.export_model import load_exported
 from cnn.mcts_nn import NetMCTSPlayer
 from cnn.play import BookPlayer
 
+NETWORKS = {"medium": "run1", "hard": "best_r004"}      # what each level plays with
+
 # Black has four in a row on row 7 (columns 3-6), open at both ends; White's stones are far away
 BLACK_FOUR = [(7, 3), (0, 0), (7, 4), (0, 2), (7, 5), (0, 4), (7, 6)]
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(app) as c:      # `with` runs the startup (loads the model once for all tests here)
+    with TestClient(app) as c:      # `with` runs the startup (loads the networks once for all tests here)
         yield c
 
 
-def ask(client, moves, simulations=None):
+def ask(client, moves, simulations=None, level=None):
     body = {"moves": [list(m) for m in moves]}
+    if level is not None:
+        body["level"] = level
     if simulations is not None:
         body["simulations"] = simulations
     return client.post("/move", json=body)
@@ -45,7 +49,7 @@ def full_board_moves() -> list[tuple[int, int]]:
 def test_health(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json()["ok"] is True and r.json()["model"] == "run1"
+    assert r.json()["ok"] is True and r.json()["models"] == NETWORKS
 
 
 def test_empty_board_is_the_center_from_the_book(client):
@@ -69,7 +73,7 @@ def test_searched_move_is_legal_and_reports_the_search(client):
     assert 0 <= row < SIZE and 0 <= col < SIZE and (row, col) not in moves
     assert body["book"] is False and body["forced"] is False
     assert body["simulations"] == 50 and 0 < body["visits"] <= 50
-    assert -1 <= body["q"] <= 1 and body["model"] == "run1"
+    assert -1 <= body["q"] <= 1 and body["model"] == "run1"       # medium is the default
 
 
 @pytest.mark.parametrize("moves", [
@@ -77,15 +81,23 @@ def test_searched_move_is_legal_and_reports_the_search(client):
     [(7, 7), (8, 8), (7, 8), (6, 6), (7, 6), (7, 9)],
     [(7, 7), (6, 8), (8, 6), (6, 6), (6, 7), (8, 8), (5, 8)],
 ])
-def test_same_move_as_play_py(client, moves):
+@pytest.mark.parametrize("level", ["medium", "hard"])
+def test_same_move_as_play_py(client, moves, level):
     """The service must play exactly like play.py's player (both are deterministic): catches a swapped
-    row/col, a wrong side to move, or a different model."""
-    model, _ = load_exported(config.SERVE_MODEL)
+    row/col, a wrong side to move, or the wrong network."""
+    model, _ = load_exported(config.SERVE_MODELS[level])
     reference = BookPlayer(NetMCTSPlayer(model, simulations=100, threads=config.SERVE_THREADS))
     board = Board()
     for m in moves:
         board.play(m)
-    assert ask(client, moves, simulations=100).json()["move"] == list(reference.choose(board))
+    body = ask(client, moves, simulations=100, level=level).json()
+    assert body["move"] == list(reference.choose(board))
+    assert body["q"] == pytest.approx(reference.last["q"], abs=1e-3)    # two networks never agree this closely
+    assert body["model"] == NETWORKS[level]
+
+
+def test_unknown_level_is_refused(client):
+    assert ask(client, [], level="easy").status_code == 422             # easy has no network
 
 
 def test_win_in_one_is_played(client):
@@ -151,6 +163,12 @@ def test_suggested_values_are_close_to_a_full_search(client):
         reply = ask(client, moves + [tuple(s["move"])], simulations=400).json()
         assert reply["forced"] is False
         assert s["q"] == pytest.approx(-reply["q"], abs=0.12)                # 0.12 = 6 points of win rate
+
+
+def test_suggest_uses_the_network_of_the_level(client):
+    moves = [(7, 7), (7, 8), (8, 8), (6, 6), (8, 7)]
+    for level, name in NETWORKS.items():
+        assert suggest(client, moves, simulations=30, level=level).json()["model"] == name
 
 
 def test_suggest_count(client):
@@ -226,7 +244,7 @@ def test_wrong_json_shape(client, body):
 def test_busy_request_gives_up_without_searching(client, monkeypatch):
     """A request that can't get its turn within MAX_QUEUE_SECONDS answers 503 at once (load test, 7e)."""
     monkeypatch.setattr(config, "MAX_QUEUE_SECONDS", 0.1)
-    ai = client.app.state.ai
+    ai = client.app.state.ais["medium"]
     ai.lock.acquire()                       # pretend another search is running
     try:
         r = ask(client, [(7, 7), (6, 6), (8, 8)])

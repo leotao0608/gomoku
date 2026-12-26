@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { AiClient } from '../ai/ai.client';
 import type { SuggestedMove } from '../ai/ai.client';
+import { STRENGTH } from '../opponents/opponent';
 import type { AiMove } from '../opponents/opponent';
 import { AnalysisService } from './analysis.service';
 import type { Replay, ReplayStone } from './game.repository';
@@ -98,7 +99,7 @@ describe('AnalysisService', () => {
           { move: [5, 5], rate: 0.25 },
         ],
       });
-      expect(suggest).toHaveBeenCalledWith(playing.moves, 3, 400);
+      expect(suggest).toHaveBeenCalledWith(playing.moves, 3, STRENGTH.medium);
     });
 
     it('is as strong as your opponent; against easy as medium', async () => {
@@ -108,7 +109,8 @@ describe('AnalysisService', () => {
         await service.hint('an id');
       }
       expect(suggest.mock.calls.map((c: unknown[]) => c[2])).toEqual([
-        1600, 400,
+        STRENGTH.hard,
+        STRENGTH.medium,
       ]);
     });
 
@@ -134,7 +136,7 @@ describe('AnalysisService', () => {
       [7, 7],
       [6, 6],
     ];
-    expect(suggest).toHaveBeenCalledWith(before, 3, 1600);
+    expect(suggest).toHaveBeenCalledWith(before, 3, STRENGTH.hard);
   });
 
   it("the AI's first choice -> best", async () => {

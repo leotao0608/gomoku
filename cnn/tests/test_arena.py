@@ -167,7 +167,7 @@ def test_score_and_margin_by_hand():
 
 
 def test_openings_are_made_once(models, tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "SERVE_MODEL", models[0])
+    monkeypatch.setattr(config, "RUN1_MODEL", models[0])
     monkeypatch.setattr(config, "RECORDS", tmp_path / "records.jsonl")
     records = [{"moves": [[7, 7], [7, 8 + i], [8, 7], [1, 1]], "opening_len": 3} for i in (0, 1, 1)]
     config.RECORDS.write_text("\n".join(json.dumps(r) for r in records))
@@ -183,13 +183,13 @@ def test_openings_are_made_once(models, tmp_path, monkeypatch):
 
 def test_accepted_networks_are_kept_and_found(tmp_path):
     best = tmp_path / "best"
-    assert best_model_path(0, best) == best_model_path(3, best) == config.SERVE_MODEL
+    assert best_model_path(0, best) == best_model_path(3, best) == config.RUN1_MODEL
     for round_no in (0, 2):
         candidate = tmp_path / f"candidate{round_no}.pt"
         candidate.write_bytes(b"network %d" % round_no)
         assert arena.accept(candidate, round_no, best) == best / f"best_r{round_no:03d}.pt"
         arena.accept(candidate, round_no, best)                        # again: fine, it's the same network
-    assert best_model_path(0, best) == config.SERVE_MODEL              # round 0 was played by run1
+    assert best_model_path(0, best) == config.RUN1_MODEL              # round 0 was played by run1
     assert [best_model_path(r, best).name for r in (1, 2, 3)] == ["best_r000.pt", "best_r000.pt", "best_r002.pt"]
     with pytest.raises(SystemExit, match="another network"):
         arena.accept(tmp_path / "candidate2.pt", 0, best)

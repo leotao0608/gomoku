@@ -5,8 +5,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiClient } from '../ai/ai.client';
-import { SIMULATIONS } from '../opponents/opponent';
-import type { AiMove, OpponentKind } from '../opponents/opponent';
+import { STRENGTH } from '../opponents/opponent';
+import type { AiMove, OpponentKind, Strength } from '../opponents/opponent';
 import type { Replay } from './game.repository';
 import { reason } from '../reason';
 import { GameService } from './game.service';
@@ -60,7 +60,7 @@ const MAX_FORCED = 8; // see valueAfter()
 
 /**
  * The AI as your coach: which moves would it play for you, and (in a replay) how good was yours? It asks
- * the same AI service as the game, with as many simulations as your opponent has (easy has no network:
+ * the same AI service as the game, with the network and simulations of your opponent (easy has no network:
  * as medium).
  *   1. the position BEFORE your move  -> the AI's best three moves, and your win rate with each of them
  *   2. the position AFTER your move   -> your win rate with your own move (replay only)
@@ -84,7 +84,7 @@ export class AnalysisService {
       throw new BadRequestException("It's not your turn.");
     return this.withAi(async () => ({
       moveNo: game.moves.length + 1,
-      suggestions: await this.suggest(game.moves, strength(game.opponent)),
+      suggestions: await this.suggest(game.moves, strengthOf(game.opponent)),
     }));
   }
 
@@ -115,8 +115,8 @@ export class AnalysisService {
     const moves = game.stones.map((s) => s.move);
     const before = moves.slice(0, moveNo - 1);
     const played = moves[moveNo - 1];
-    const simulations = strength(game.opponent);
-    const suggestions = await this.suggest(before, simulations);
+    const strength = strengthOf(game.opponent);
+    const suggestions = await this.suggest(before, strength);
     const best = suggestions[0];
     const answer = (playedRate: number, verdict: Verdict): Analysis => ({
       moveNo,
@@ -130,7 +130,7 @@ export class AnalysisService {
 
     const playedRate = toRate(
       savedValue(game, moveNo) ??
-        (await this.valueAfter([...before, played], simulations)),
+        (await this.valueAfter([...before, played], strength)),
     );
     if (endsGame(before, best.move)) return answer(playedRate, 'missed_win');
     if (best.rate < LOST_BELOW) return answer(playedRate, 'lost');
@@ -147,14 +147,11 @@ export class AnalysisService {
    * When the other side must block a four, the AI answers without a search, and its estimate is only a
    * quick guess. So play the block and ask again, until there is a real search (or a five).
    */
-  private async valueAfter(
-    moves: Move[],
-    simulations: number,
-  ): Promise<number> {
+  private async valueAfter(moves: Move[], strength: Strength): Promise<number> {
     let sign = -1;
     for (let i = 0; ; i++) {
       if (isFull(moves.length)) return 0;
-      const ai = await this.ask(moves, simulations);
+      const ai = await this.ask(moves, strength);
       const certain = !ai.forced || Math.abs(ai.q) === 1;
       if (certain || i === MAX_FORCED) return sign * ai.q;
       moves = [...moves, ai.move];
@@ -165,9 +162,9 @@ export class AnalysisService {
   /** The best moves for the side to move, best first. */
   private async suggest(
     moves: Move[],
-    simulations: number,
+    strength: Strength,
   ): Promise<Suggestion[]> {
-    const found = await this.ai.suggest(moves, MAX_SUGGESTIONS, simulations);
+    const found = await this.ai.suggest(moves, MAX_SUGGESTIONS, strength);
     found.forEach(({ move }) => checkMove(moves, move));
     return found.map(({ move, q }) => ({ move, rate: toRate(q) }));
   }
@@ -175,18 +172,18 @@ export class AnalysisService {
   /** The AI's move for the side to move, with its estimate. */
   private async ask(
     moves: Move[],
-    simulations: number,
+    strength: Strength,
   ): Promise<AiMove & { q: number }> {
-    const ai = await this.ai.chooseMove(moves, simulations);
+    const ai = await this.ai.chooseMove(moves, strength);
     checkMove(moves, ai.move);
     if (typeof ai.q !== 'number') throw new Error('the AI gave no estimate');
     return { ...ai, q: ai.q };
   }
 }
 
-/** How many simulations: as many as your opponent has. */
-const strength = (opponent: OpponentKind): number =>
-  SIMULATIONS[opponent === 'easy' ? 'medium' : opponent];
+/** As strong as your opponent. */
+const strengthOf = (opponent: OpponentKind): Strength =>
+  STRENGTH[opponent === 'easy' ? 'medium' : opponent];
 
 /** Never trust another program blindly: is this an empty point? */
 function checkMove(moves: Move[], [row, col]: Move): void {

@@ -171,7 +171,7 @@ def play_game(model, start: list[tuple[int, int]], seed: int, simulations: int =
 def best_model_path(round_no: int, best_dir: Path = config.SELFPLAY_BEST_DIR) -> Path:
     """The best network when round `round_no` starts: the newest one accepted in an earlier round, else run1."""
     earlier = [p for p in sorted(best_dir.glob("best_r*.pt")) if int(p.stem.removeprefix("best_r")) < round_no]
-    return earlier[-1] if earlier else config.SERVE_MODEL
+    return earlier[-1] if earlier else config.RUN1_MODEL
 
 
 def save_part(path: Path, games: list[dict]) -> None:

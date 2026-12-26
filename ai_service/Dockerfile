@@ -26,7 +26,9 @@ RUN pip install -r ai_service/requirements.txt --extra-index-url https://downloa
 
 COPY cnn/ cnn/
 COPY ai_service/ ai_service/
+# the networks of cnn/config.py SERVE_MODELS (medium, hard)
 COPY models/run1.pt models/run1.pt
+COPY models/selfplay/best_r004.pt models/selfplay/best_r004.pt
 
 # ---------- test: docker build --target test ----------
 FROM base AS test

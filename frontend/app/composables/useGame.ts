@@ -16,7 +16,7 @@ import type { Replay } from './useReplay';
 
 export const SIZE = 15;
 export type Color = 'black' | 'white';
-/** easy: MinMax in the backend; medium / hard: network + MCTS, 400 / 1600 simulations per move */
+/** easy: MinMax in the backend; medium / hard: network + MCTS, 400 / 1600 simulations per move, hard with a stronger network */
 export type OpponentKind = 'easy' | 'medium' | 'hard';
 export type Status = 'playing' | 'black_won' | 'white_won' | 'tie';
 export type Move = [row: number, col: number];

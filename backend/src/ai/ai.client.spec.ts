@@ -1,3 +1,4 @@
+import { STRENGTH } from '../opponents/opponent';
 import { AiClient, AiUnavailableError } from './ai.client';
 
 /** A fake HTTP answer, like fetch's Response. */
@@ -41,7 +42,7 @@ describe('AiClient', () => {
         [7, 7],
         [7, 8],
       ],
-      100,
+      { level: 'hard', simulations: 100 },
     );
 
     expect(ai).toEqual({
@@ -60,11 +61,12 @@ describe('AiClient', () => {
         [7, 7],
         [7, 8],
       ],
+      level: 'hard',
       simulations: 100,
     });
   });
 
-  it('leaves "simulations" out when not given (the service uses its default)', async () => {
+  it('sends only the moves when no strength is given (the service uses its defaults)', async () => {
     fetchSpy.mockResolvedValue(answer(200, GOOD));
     await new AiClient().chooseMove([]);
     const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
@@ -81,12 +83,15 @@ describe('AiClient', () => {
       fetchSpy.mockResolvedValue(
         answer(200, { suggestions: TWO, simulations: 400, model: 'run1' }),
       );
-      expect(await new AiClient().suggest([[7, 7]], 3, 400)).toEqual(TWO);
+      expect(
+        await new AiClient().suggest([[7, 7]], 3, STRENGTH.medium),
+      ).toEqual(TWO);
       const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
       expect(url).toBe('http://ai.test:8000/suggest');
       expect(JSON.parse(init.body as string)).toEqual({
         moves: [[7, 7]],
         count: 3,
+        level: 'medium',
         simulations: 400,
       });
     });
@@ -99,9 +104,9 @@ describe('AiClient', () => {
       ['null', { suggestions: [null] }],
     ])('%s -> AiUnavailableError', async (_, body) => {
       fetchSpy.mockResolvedValue(answer(200, body));
-      await expect(new AiClient().suggest([[7, 7]], 3, 400)).rejects.toThrow(
-        'wrong shape',
-      );
+      await expect(
+        new AiClient().suggest([[7, 7]], 3, STRENGTH.medium),
+      ).rejects.toThrow('wrong shape');
     });
   });
 

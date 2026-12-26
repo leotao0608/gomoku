@@ -62,9 +62,8 @@ def test_wrong_board_size_is_refused(checkpoint, tmp_path):
         load_exported(tmp_path / "small.pt")
 
 
-def test_committed_model_file_loads():
-    """models/run1.pt (committed to git) is what the AI service plays with."""
-    if not config.SERVE_MODEL.exists():
-        pytest.skip(f"{config.SERVE_MODEL} not found (run: python -m cnn.export_model)")
-    model, info = load_exported(config.SERVE_MODEL)
-    assert info["name"] == "run1" and info["config"]["FILTERS"] == 32 and info["config"]["BLOCKS"] == 4
+@pytest.mark.parametrize("level, filters", [("medium", 32), ("hard", 64)])
+def test_the_networks_of_the_website_load(level, filters):
+    """The AI service plays with these files; they are committed to git."""
+    model, info = load_exported(config.SERVE_MODELS[level])
+    assert info["config"]["FILTERS"] == filters and info["config"]["BLOCKS"] == 4
