@@ -27,18 +27,20 @@
     </section>
 
     <section class="card">
-      <div class="row">
+      <div class="with-tip">
         <button type="button" :aria-pressed="hints" @click="emit('update:hints', !hints)">
           {{ hints ? 'Hide AI suggestions' : 'Show AI suggestions' }}
         </button>
-        <InfoTip label="About the AI's suggestions">
-          <span class="para">
-            The AI searches the position before your move and marks its three best moves, 1 = the move it would
-            play. Then it compares your win rate after your move with its first choice.
-          </span>
-          <span class="para">Good: you lose less than {{ GOOD }} points of win rate. Mistake: {{ MISTAKE }} or more.</span>
-          <span class="para">The AI isn't perfect, so sometimes your move is better than it thinks.</span>
-        </InfoTip>
+        <span class="tip">
+          <InfoTip label="About the AI's suggestions">
+            <span class="para">
+              The AI searches the position before your move and marks its three best moves, 1 = the move it would
+              play. Then it compares your win rate after your move with its first choice.
+            </span>
+            <span class="para">Good: you lose less than {{ GOOD }} points of win rate. Mistake: {{ MISTAKE }} or more.</span>
+            <span class="para">The AI isn't perfect, so sometimes your move is better than it thinks.</span>
+          </InfoTip>
+        </span>
       </div>
 
       <div v-if="hints" class="comment" role="status">
@@ -67,7 +69,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { pointName } from '../composables/useGame';
+import { outcome, outcomeText, pointName } from '../composables/useGame';
 import type { Analysis, RatePoint, Replay } from '../composables/useReplay';
 
 const props = defineProps<{
@@ -88,9 +90,8 @@ const GOOD = 5;
 const MISTAKE = 15;
 
 const result = computed(() => {
-  const { status, humanColor, stones } = props.replay;
-  if (status === 'tie') return 'Draw: the board is full';
-  return `${status === `${humanColor}_won` ? 'You' : 'The AI'} won in ${stones.length} moves`;
+  const how = outcome(props.replay);
+  return how === 'draw' ? outcomeText(props.replay) : `You ${how} in ${props.replay.stones.length} moves`;
 });
 
 const played = computed(() => props.replay.stones[(props.subject ?? 1) - 1]!.move);
@@ -153,14 +154,24 @@ h2 {
   border-radius: 8px;
   background: #fff;
 }
-h2,
-.row {
+h2 {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-h2 {
   font-size: 1rem;
+}
+/* the same as in GameStatus.vue: the (i) lies on the button's right end */
+.with-tip {
+  position: relative;
+}
+.with-tip button {
+  width: 100%;
+}
+.tip {
+  position: absolute;
+  inset: 0 9px 0 auto;
+  display: flex;
+  align-items: center;
 }
 .comment {
   display: flex;

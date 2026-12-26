@@ -86,6 +86,8 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   - Undo during a game: `POST /api/game/undo` takes back your last move and the AI's answer, also in the database, so
     the replay only shows the moves that stayed. As often as you like, but not after the game. The delete runs in a
     transaction that only goes through if exactly two stones were deleted.
+  - Exit Game: `POST /api/game/exit` deletes an unfinished game, after the question "Exit this game?". So "My games"
+    has an unfinished game only if you closed the page or signed out without exiting. A finished game always stays.
   - `/suggest` searches the second and third move further, until each has a quarter of the simulations. In a normal
     search they often get fewer than 10, and their win rate is a guess (20% shown, really 7%). Only one move comes
     back when there is no real choice: the first two moves of a game (opening book), a win or a forced block.

@@ -75,6 +75,7 @@ const NOT_CREATED = 'The new game could not be saved. Please try again.';
 const NOT_SAVED =
   'Your move could not be saved, so it was taken back. Please try again.';
 const NOT_UNDONE = 'Your move could not be taken back. Please try again.';
+const NOT_EXITED = 'The game could not be ended. Please try again.';
 const NOT_LOADED =
   'Your game could not be loaded right now. Please try again in a moment.';
 const NOT_LISTED =
@@ -211,6 +212,20 @@ export class GameService {
       throw this.unavailable('taking a turn back failed', e, NOT_UNDONE);
     } finally {
       game.busy = false;
+    }
+  }
+
+  /** Exit an unfinished game: it is deleted, also from "My games". */
+  async exit(gameId: string): Promise<void> {
+    const game = await this.find(gameId);
+    this.checkYourTurn(game);
+    game.busy = true; // no move can start while the game is being deleted
+    try {
+      await this.saved.deleteUnfinished(game.id);
+    } catch (e) {
+      throw this.unavailable('deleting a game failed', e, NOT_EXITED);
+    } finally {
+      this.games.delete(game.id); // if it failed: load it again, whatever the database has now
     }
   }
 

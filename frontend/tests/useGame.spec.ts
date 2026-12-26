@@ -3,7 +3,7 @@
  * Run: npm test
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { lineThrough, pointName, SLOW_MS, STORAGE_KEY, useGame } from '../app/composables/useGame';
+import { lineThrough, outcome, outcomeText, pointName, SLOW_MS, STORAGE_KEY, useGame } from '../app/composables/useGame';
 import type { AiMove, Color, GameView, Move, OpponentKind } from '../app/composables/useGame';
 
 const ID = '3f2b8c1e-0000-4000-8000-000000000001';
@@ -117,17 +117,12 @@ describe('useGame', () => {
 
   // ---------- after a game ----------
 
-  it('play again: the same color and opponent; switch colors: the other color', async () => {
+  it('play again: the same color and opponent', async () => {
     await start('black', 'hard', view([], { opponent: 'hard', status: 'white_won', toMove: null }));
     server.answers.push([201, view([], { opponent: 'hard' })]);
-    await g.playAgain(false);
+    await g.playAgain();
     expect(server.requests[1].body).toEqual({ humanColor: 'black', opponent: 'hard' });
-
-    const asWhite = view([[7, 7]], { humanColor: 'white', aiColor: 'black', opponent: 'hard' });
-    server.answers.push([201, asWhite]);
-    await g.playAgain(true);
-    expect(server.requests[2].body).toEqual({ humanColor: 'white', opponent: 'hard' });
-    expect(g.state.game?.humanColor).toBe('white');
+    expect(g.state.game?.status).toBe('playing');
   });
 
   // ---------- "AI is thinking" ----------
@@ -464,11 +459,66 @@ describe('useGame', () => {
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it('New game (leave) forgets the saved game', async () => {
+  it('leave (after signing out) forgets the saved game, and the server keeps it', async () => {
     await start();
     g.leave();
     expect(g.state.game).toBeNull();
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
+    expect(server.requests).toHaveLength(1); // only the one that created it
+  });
+
+  // ---------- Exit Game ----------
+
+  describe('exit', () => {
+    const two = view([[7, 7], [6, 6]], { aiMove: ai([6, 6]) });
+
+    it('an unfinished game is deleted on the server', async () => {
+      await start('black', 'medium', two);
+      server.answers.push([200, null]);
+      await g.exit();
+      expect(server.requests[1]).toEqual({ method: 'POST', url: '/api/game/exit', body: { gameId: ID } });
+      expect(g.state).toMatchObject({ game: null, exiting: false, error: null });
+      expect(storage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('a finished game stays in "My games": nothing is sent', async () => {
+      await start('black', 'medium', view([[7, 7], [6, 6]], { status: 'white_won', toMove: null }));
+      await g.exit();
+      expect(g.state.game).toBeNull();
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it('if it fails you are still in the game and can try again; a game that is already gone is fine', async () => {
+      await start('black', 'medium', two);
+      server.answers.push(err(503, 'The game could not be ended. Please try again.') as [number, unknown]);
+      await g.exit();
+      expect(g.state.game?.gameId).toBe(ID);
+      expect(g.state.error).toContain('could not be ended');
+      expect(g.canPlay(8, 8)).toBe(true);
+      server.answers.push(err(404, 'No game with this id') as [number, unknown]);
+      await g.exit();
+      expect(g.state).toMatchObject({ game: null, error: null });
+    });
+
+    it('not while the AI is thinking; and while exiting you cannot play', async () => {
+      await start('black', 'medium', view([]));
+      let answer!: (a: [number, unknown]) => void;
+      server.answers.push(new Promise((resolve) => (answer = resolve)));
+      const moving = g.play(7, 7);
+      expect(g.canExit.value).toBe(false);
+      await g.exit();
+      expect(server.requests).toHaveLength(2); // create and move
+      answer([200, two]);
+      await moving;
+
+      server.answers.push(new Promise((resolve) => (answer = resolve)));
+      const exiting = g.exit();
+      expect(g.canPlay(8, 8)).toBe(false);
+      expect(g.canUndo.value).toBe(false);
+      answer([200, null]);
+      await exiting;
+      expect(g.state.game).toBeNull();
+    });
   });
 });
 
@@ -477,6 +527,17 @@ describe('helpers', () => {
     expect(pointName([7, 7])).toBe('H8');
     expect(pointName([0, 0])).toBe('A15');
     expect(pointName([14, 14])).toBe('O1');
+  });
+
+  it.each([
+    ['black', 'black_won', 'won', 'You won! 🎉'],
+    ['white', 'black_won', 'lost', 'You lost'],
+    ['white', 'white_won', 'won', 'You won! 🎉'],
+    ['black', 'white_won', 'lost', 'You lost'],
+    ['black', 'tie', 'draw', 'Draw: the board is full'],
+  ] as const)('you play %s, %s -> %s', (humanColor, status, how, text) => {
+    expect(outcome({ humanColor, status })).toBe(how);
+    expect(outcomeText({ humanColor, status })).toBe(text);
   });
 
   it('lineThrough finds 5+ in all four directions, and nothing for four', () => {

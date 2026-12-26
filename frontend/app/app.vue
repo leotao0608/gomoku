@@ -3,8 +3,9 @@
     <header>
       <h1>DeepFive Gomoku</h1>
       <div class="corner">
+        <!-- not beside a board: you came to play, and signing out would close the game -->
         <AccountMenu
-          v-if="account.available"
+          v-if="account.available && !state.loading && !state.game && !replay.replay"
           :username="account.username"
           :busy="account.busy"
           :error="account.form ? null : account.error"
@@ -49,6 +50,7 @@
         </div>
         <ReplayPanel
           v-model:hints="replay.hints"
+          class="side"
           :replay="replay.replay"
           :step="replay.step"
           :curve="curve"
@@ -87,32 +89,44 @@
       />
 
       <div v-else class="game">
-        <GameBoard
-          :board="board!"
-          :last-move="lastMove"
-          :winning-line="winningLine"
-          :human-color="state.game.humanColor"
-          :interactive="ready"
-          :pending="state.pending"
-          :moves="moves"
-          :show-numbers="prefs.numbers"
-          :suggestions="suggestedMoves"
-          @play="play"
-        />
+        <div class="board-area">
+          <GameBoard
+            :board="board!"
+            :last-move="lastMove"
+            :winning-line="winningLine"
+            :human-color="state.game.humanColor"
+            :interactive="ready"
+            :pending="state.pending"
+            :moves="moves"
+            :show-numbers="prefs.numbers"
+            :suggestions="suggestedMoves"
+            @play="play"
+          />
+          <ResultPopup
+            v-if="resultOpen"
+            :game="state.game"
+            :winning-line="winningLine"
+            @replay="replayGame"
+            @exit="exit"
+            @close="closeResult"
+          />
+        </div>
         <GameStatus
+          class="side"
           :game="state.game"
           :thinking="state.thinking"
           :slow="state.slow"
           :last-ai="state.lastAi"
           :win-rate="humanWinRate"
           :can-undo="canUndo"
+          :can-exit="canExit"
           :can-ask="ready && !state.hint"
           :hinting="state.hinting"
           :hint="state.hint"
           :error="state.error ?? replay.error"
-          @leave="leave"
+          @exit="exit"
           @again="playAgain"
-          @replay="openReplay(state.game.gameId)"
+          @replay="replayGame"
           @undo="undo"
           @hint="askHint"
         />
@@ -138,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { playStoneSound } from './composables/stoneSound';
 import { fetchAsPlayer } from './composables/player';
 import { useAccount } from './composables/useAccount';
@@ -156,6 +170,7 @@ const {
   state,
   ready,
   canUndo,
+  canExit,
   board,
   moves,
   lastMove,
@@ -170,6 +185,7 @@ const {
   undo,
   askHint,
   leave,
+  exit,
 } = useGame({ fetch: fetcher, storage });
 
 // the replay of the game that has just ended, or of one from "My games"; while it is open, nothing else is shown
@@ -190,6 +206,27 @@ const {
   go,
   retry,
 } = useReplay({ fetch: fetcher });
+
+// The game has just ended: its result pops up over the board, but a moment later, so that you see the
+// last stone first. Not for a game that was already over, e.g. after reloading the page.
+const RESULT_DELAY_MS = 700;
+const resultOpen = ref(false);
+let resultTimer: ReturnType<typeof setTimeout> | undefined;
+function closeResult(): void {
+  clearTimeout(resultTimer);
+  resultOpen.value = false;
+}
+watch(
+  () => state.game?.status,
+  (now, before) => {
+    closeResult();
+    if (before === 'playing' && now) resultTimer = setTimeout(() => (resultOpen.value = true), RESULT_DELAY_MS);
+  },
+);
+function replayGame(): void {
+  closeResult();
+  void openReplay(state.game!.gameId);
+}
 
 // who is logged in, and the forms for it
 const {
@@ -321,11 +358,32 @@ main {
   width: 100%;
 }
 .game {
+  width: 100%; /* not as wide as the texts beside the board: a longer one would push the board aside */
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 24px;
   align-items: flex-start;
+  align-content: flex-start; /* the row is as high as the board, not as the window */
+}
+/* what is beside the board, in a frame as high as the board */
+.side {
+  align-self: stretch;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #d6cdbb;
+  border-radius: 8px;
+  background: #faf7f0;
+}
+@media (max-width: 862px) {
+  /* no room beside the board: the frame goes below it, and is as wide as the board */
+  .game > .side {
+    flex-basis: 100%;
+    max-width: 547px;
+  }
+}
+.board-area {
+  position: relative; /* for the result that pops up over it */
 }
 .muted {
   color: #777;

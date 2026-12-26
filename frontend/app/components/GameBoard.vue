@@ -2,10 +2,10 @@
   <!-- 16 x 16 grid: the first row/column hold the coordinate labels, the rest are the 15 x 15 points -->
   <div class="board" :class="{ interactive }">
     <div class="corner" />
-    <div v-for="c in SIZE" :key="`col${c}`" class="label">{{ String.fromCharCode(64 + c) }}</div>
+    <div v-for="c in SIZE" :key="`col${c}`" class="label letter">{{ String.fromCharCode(64 + c) }}</div>
 
     <template v-for="(row, r) in board" :key="r">
-      <div class="label">{{ SIZE - r }}</div>
+      <div class="label number">{{ SIZE - r }}</div>
       <button
         v-for="(stone, c) in row"
         :key="c"
@@ -76,22 +76,30 @@ function stoneClass(r: number, c: number) {
 
 <style scoped>
 .board {
-  --cell: min(34px, calc((100vw - 40px) / 16));
+  /* 15 cells + 0.8 for the labels; 42px = the page's margins (32) + the padding below (10) */
+  --cell: min(34px, calc((100vw - 42px) / 15.8));
   display: grid;
-  grid-template-columns: repeat(16, var(--cell));
-  grid-template-rows: repeat(16, var(--cell));
+  grid-template-columns: calc(var(--cell) * 0.8) repeat(15, var(--cell));
+  grid-template-rows: calc(var(--cell) * 0.8) repeat(15, var(--cell));
   background: #e3b86f;
-  padding: 6px 10px 10px 4px;
+  padding: 0 10px 10px 0;
   border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   user-select: none;
 }
 .label {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  place-self: center;
   font-size: calc(var(--cell) * 0.36);
   color: #5a4220;
+  text-box: trim-both cap alphabetic; /* as high as the letters themselves, so they are really centered */
+}
+/* In the middle between the board's edge and its first line. That line is in the middle of the first
+   cell, so half a cell further than the labels' own row / column; half of that is a quarter. */
+.letter {
+  translate: 0 calc(var(--cell) / 4);
+}
+.number {
+  translate: calc(var(--cell) / 4) 0;
 }
 
 /* a point: two lines through its center, cut off at the board's edges */

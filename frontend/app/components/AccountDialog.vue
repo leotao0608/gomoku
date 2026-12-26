@@ -108,6 +108,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import type { AccountForm } from '../composables/useAccount';
+import { useCloseOutside } from '../composables/useCloseOutside';
 
 const props = defineProps<{
   form: AccountForm | null; // null: closed
@@ -141,16 +142,7 @@ const NAME_RULE = '3 to 20 letters, digits, "_" or "-".';
 
 const dialog = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
-
-// A click on the dark page around the window counts as a click on the <dialog> itself. It has to start
-// there too: when you select text in a field, the mouse button may come up outside of the window.
-let pressedOutside = false;
-function onPress(e: PointerEvent): void {
-  pressedOutside = e.target === dialog.value;
-}
-function onClick(e: MouseEvent): void {
-  if (pressedOutside && e.target === dialog.value) dialog.value?.close();
-}
+const { onPress, onClick } = useCloseOutside(dialog);
 
 const name = ref('');
 const password = ref('');

@@ -7,6 +7,7 @@
  * Talks to the backend (backend/src/game/game.controller.ts):
  *   POST /api/game/create {humanColor, opponent}   POST /api/game/move {gameId, row, col}
  *   POST /api/game/undo {gameId}                   POST /api/game/hint {gameId}
+ *   POST /api/game/exit {gameId}
  *   GET  /api/game/:id                             GET  /api/game/:id/replay (useReplay.ts)
  * Errors: {statusCode, message, error}
  */
@@ -88,6 +89,7 @@ export function useGame(deps: Deps) {
     hint: null as Hint | null, // the AI's suggestions for your next move, once you asked for them
     hinting: false, // waiting for them
     undoing: false, // waiting for the server to take a move back
+    exiting: false, // waiting for the server to delete the game
     slow: false, // thinking for longer than SLOW_MS: the page shows it (animated dots)
     loading: true, // looking for a saved game after a page load
     error: null as string | null,
@@ -276,16 +278,34 @@ export function useGame(deps: Deps) {
     }
   }
 
-  /** After a game: a new one against the same opponent, with the same color or (swap) the other one. */
-  async function playAgain(swap: boolean): Promise<void> {
+  /** After a game: a new one against the same opponent, with the same color. */
+  async function playAgain(): Promise<void> {
     const g = state.game;
     if (!g) return;
-    await newGame(swap ? g.aiColor : g.humanColor, g.opponent);
+    await newGame(g.humanColor, g.opponent);
   }
 
   /** Back to the start screen. The game stays on the server: see "My games". */
   function leave(): void {
     forget(null);
+  }
+
+  /** Exit Game: back to the start screen. An unfinished game is deleted, a finished one stays in "My games". */
+  async function exit(): Promise<void> {
+    if (!canExit.value) return;
+    const { gameId, status } = state.game!;
+    if (status !== 'playing') return leave();
+    state.exiting = true;
+    state.error = null;
+    try {
+      await call('POST', 'exit', { gameId });
+      if (state.game?.gameId === gameId) leave();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) leave(); // the server doesn't have it any more: fine
+      else state.error = errorText(e);
+    } finally {
+      state.exiting = false;
+    }
   }
 
   // ---------- what the components read ----------
@@ -294,8 +314,13 @@ export function useGame(deps: Deps) {
     () => !!state.game && state.game.status === 'playing' && state.game.toMove === state.game.humanColor,
   );
 
+  /** Nothing is running: no move, suggestions, undo or exit. */
+  const idle = computed(() => !state.thinking && !state.hinting && !state.undoing && !state.exiting);
+
   /** May you play now? Not while the AI is looking for suggestions: they would come too late. */
-  const ready = computed(() => myTurn.value && !state.thinking && !state.hinting && !state.undoing);
+  const ready = computed(() => myTurn.value && idle.value);
+
+  const canExit = computed(() => !!state.game && idle.value);
 
   /** Is there a move of yours to take back? On your turn, with at least your stone and the AI's answer. */
   const canUndo = computed(() => ready.value && state.game!.moves.length >= 2);
@@ -356,6 +381,7 @@ export function useGame(deps: Deps) {
     myTurn,
     ready,
     canUndo,
+    canExit,
     suggestedMoves,
     board,
     moves,
@@ -371,6 +397,7 @@ export function useGame(deps: Deps) {
     undo,
     askHint,
     leave,
+    exit,
   };
 }
 
@@ -380,6 +407,20 @@ export function useGame(deps: Deps) {
 export const colorOf = (i: number): Color => (i % 2 === 0 ? 'black' : 'white');
 
 export const isWon = (status: Status): boolean => status === 'black_won' || status === 'white_won';
+
+/** How the game went for you. */
+export function outcome({ status, humanColor }: { status: Status; humanColor: Color }): 'playing' | 'won' | 'lost' | 'draw' {
+  if (status === 'playing') return 'playing';
+  if (status === 'tie') return 'draw';
+  return status === `${humanColor}_won` ? 'won' : 'lost';
+}
+
+/** The same in words, for a game that is over. */
+export function outcomeText(game: { status: Status; humanColor: Color }): string {
+  const result = outcome(game);
+  if (result === 'won') return 'You won! 🎉';
+  return result === 'lost' ? 'You lost' : 'Draw: the board is full';
+}
 
 /** The board after these moves (Black's first move first): board[row][col], 0 empty, 1 Black, 2 White. */
 export function boardAfter(moves: Move[]): number[][] {

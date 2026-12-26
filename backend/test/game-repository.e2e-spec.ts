@@ -198,6 +198,44 @@ describeWithDatabase('GameRepository', () => {
     });
   });
 
+  describe('deleteUnfinished', () => {
+    // plain SQL here too: a game with one stone
+    const newGame = async (status: string): Promise<string> => {
+      const id = randomUUID();
+      await service.query(
+        `INSERT INTO games (id, human_color, opponent, status, finished_at)
+         VALUES ($1, 'black', 'medium', $2, CASE WHEN $2 = 'playing' THEN NULL ELSE now() END)`,
+        [id, status],
+      );
+      await service.query(
+        'INSERT INTO moves (game_id, move_no, row_no, col_no) VALUES ($1, 1, 7, 7)',
+        [id],
+      );
+      return id;
+    };
+    const left = async () => ({
+      games: (await service.query('SELECT id FROM games')).map(
+        (r) => r.id as string,
+      ),
+      stones: (await service.query('SELECT game_id FROM moves')).map(
+        (r) => r.game_id as string,
+      ),
+    });
+
+    it('deletes the game and its stones, and leaves other games alone', async () => {
+      const id = await newGame('playing');
+      const other = await newGame('playing');
+      await games.deleteUnfinished(id);
+      expect(await left()).toEqual({ games: [other], stones: [other] });
+    });
+
+    it('never deletes a finished game', async () => {
+      const id = await newGame('black_won');
+      await games.deleteUnfinished(id);
+      expect(await left()).toEqual({ games: [id], stones: [id] });
+    });
+  });
+
   describe('the network that played (ai_model)', () => {
     const model = async (id: string) =>
       (await service.query('SELECT ai_model FROM games WHERE id = $1', [id]))[0]

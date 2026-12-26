@@ -84,6 +84,11 @@ class FakeRepository {
     if (this.on) this.games.get(id)!.moves.length = keep;
   }
 
+  async deleteUnfinished(id: string): Promise<void> {
+    await this.check();
+    this.games.delete(id);
+  }
+
   async findGame(id: string): Promise<SavedGame | null> {
     await this.check();
     const game = this.on ? this.games.get(id) : undefined;
@@ -362,6 +367,53 @@ describe('GameService', () => {
       saved.error = null;
       expect((await service.get(gameId)).moves).toHaveLength(2);
       expect((await service.undo(gameId)).moves).toEqual([]);
+    });
+  });
+
+  // ---------- exit ----------
+
+  describe('exit', () => {
+    it.each([true, false])('the game is gone (database: %s)', async (on) => {
+      saved.on = on;
+      const { gameId } = await service.create('black');
+      const { gameId: other } = await service.create('black');
+      await service.exit(gameId);
+      await expect(service.get(gameId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(service.exit(gameId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect((await service.get(other)).status).toBe('playing');
+    });
+
+    it('while the AI is thinking -> 409; a finished game -> 400, and it stays', async () => {
+      const { gameId } = await service.create('black');
+      let finish!: (ai: AiMove) => void;
+      ai.answers.push(new Promise<AiMove>((resolve) => (finish = resolve)));
+      const move = service.play(gameId, 7, 3);
+      await expect(service.exit(gameId)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      finish({ move: [0, 0] });
+      await move;
+      ai.answers.push([0, 2], [0, 4], [0, 6]);
+      for (const col of [4, 5, 6, 7]) await service.play(gameId, 7, col);
+      await expect(service.exit(gameId)).rejects.toThrow('The game is over');
+      expect((await service.get(gameId)).status).toBe('black_won');
+    });
+
+    it('the database fails -> 503, the game is still there, and trying again works', async () => {
+      const { gameId } = await service.create('black');
+      saved.error = new Error('connection terminated');
+      const exit = service.exit(gameId);
+      await expect(exit).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(exit).rejects.toThrow('could not be ended');
+
+      saved.error = null;
+      expect((await service.get(gameId)).status).toBe('playing');
+      await service.exit(gameId);
+      expect(saved.games.size).toBe(0);
     });
   });
 

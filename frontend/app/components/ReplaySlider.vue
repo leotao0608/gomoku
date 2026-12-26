@@ -1,9 +1,6 @@
 <template>
-  <!-- under the board in a replay: drag the slider, or step move by move with the two arrows -->
+  <!-- under the board in a replay: drag the slider, or step move by move with the two arrows beside it -->
   <div class="slider">
-    <button type="button" aria-label="Previous move" :disabled="step <= 0" @click="emit('go', step - 1)">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10.5 3 5.5 8l5 5" /></svg>
-    </button>
     <input
       type="range"
       min="0"
@@ -15,6 +12,9 @@
       :style="{ '--done': `${total ? (step / total) * 100 : 0}%` }"
       @input="emit('go', Number(($event.target as HTMLInputElement).value))"
     />
+    <button type="button" aria-label="Previous move" :disabled="step <= 0" @click="emit('go', step - 1)">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10.5 3 5.5 8l5 5" /></svg>
+    </button>
     <button type="button" aria-label="Next move" :disabled="step >= total" @click="emit('go', step + 1)">
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5.5 3 5 5-5 5" /></svg>
     </button>
@@ -57,7 +57,7 @@ button {
   height: 36px;
   padding: 0;
   border: 1px solid #2b2b2b;
-  border-radius: 6px;
+  border-radius: 50%;
   background: #fff;
   cursor: pointer;
   touch-action: manipulation; /* two quick taps are two steps, not a zoom */

@@ -33,6 +33,7 @@ import type { GameView } from './game.service';
  *   POST /api/game/create  {humanColor: "black" | "white", opponent?: "easy" | "medium" | "hard"}  -> 201 GameView
  *   POST /api/game/move    {gameId, row, col}                                            -> 200 GameView
  *   POST /api/game/undo    {gameId}   take back your last move and the AI's answer           -> 200 GameView
+ *   POST /api/game/exit    {gameId}   leave an unfinished game: it is deleted            -> 204
  *   POST /api/game/hint    {gameId}   the AI's best three moves for you now              -> 200 Hint
  *   GET  /api/game/mine    your newest games                                             -> 200 GameSummary[]
  *   GET  /api/game/record  how often you won, lost and drew on each level (accounts only) -> 200 LevelRecord[]
@@ -78,6 +79,12 @@ export class GameController {
   @HttpCode(200)
   undo(@Body() dto: GameIdDto): Promise<GameView> {
     return this.games.undo(dto.gameId);
+  }
+
+  @Post('exit')
+  @HttpCode(204)
+  exit(@Body() dto: GameIdDto): Promise<void> {
+    return this.games.exit(dto.gameId);
   }
 
   @Post('hint')

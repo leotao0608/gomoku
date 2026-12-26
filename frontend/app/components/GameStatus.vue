@@ -4,7 +4,7 @@
       You: <b>{{ game.humanColor }}</b> · AI: <b>{{ game.aiColor }}</b> ({{ game.opponent }})
     </p>
 
-    <p class="headline" :class="resultClass" role="status">
+    <p class="headline" :class="outcome(game)" role="status">
       {{ headline }}<span v-if="slow && game.status === 'playing'" class="dots" aria-hidden="true"
         ><span>.</span><span>.</span><span>.</span></span
       >
@@ -21,8 +21,8 @@
       </template>
     </p>
 
-    <!-- the win rate: hidden until you ask for it -->
-    <div class="winrate">
+    <!-- help from the AI, only when you ask for it: the win rate, and its best moves for you -->
+    <div class="help">
       <button type="button" :disabled="game.opponent === 'easy'" @click="showWinRate = !showWinRate">
         {{ showWinRate ? 'Hide win rate' : 'Show win rate' }}
       </button>
@@ -44,20 +44,22 @@
         </template>
         <p v-else class="muted small">No estimate yet: the AI gives one after its first move.</p>
       </template>
-    </div>
 
-    <!-- the AI's best moves for you: only when you ask, and gone after your move -->
-    <div v-if="game.status === 'playing'" class="hint">
-      <div class="line">
-        <button type="button" :disabled="!canAsk" @click="emit('hint')">Show AI suggestions</button>
-        <InfoTip label="About the AI's suggestions">
-          <span class="para">The AI searches this position for you and marks its three best moves on the board.</span>
-          <span class="para">The win rate is your chance if you play that move, as the AI sees it.</span>
-        </InfoTip>
-      </div>
-      <div role="status">
-        <p v-if="hinting" class="muted small">The AI is looking for good moves…</p>
-        <SuggestionList v-else-if="hint" :suggestions="hint.suggestions" />
+      <!-- the suggestions are gone after your move -->
+      <div v-if="game.status === 'playing'">
+        <div class="with-tip">
+          <button type="button" :disabled="!canAsk" @click="emit('hint')">Show AI suggestions</button>
+          <span class="tip">
+            <InfoTip label="About the AI's suggestions">
+              <span class="para">The AI searches this position for you and marks its three best moves on the board.</span>
+              <span class="para">The win rate is your chance if you play that move, as the AI sees it.</span>
+            </InfoTip>
+          </span>
+        </div>
+        <div role="status">
+          <p v-if="hinting" class="muted small">The AI is looking for good moves…</p>
+          <SuggestionList v-else-if="hint" :suggestions="hint.suggestions" />
+        </div>
       </div>
     </div>
 
@@ -67,9 +69,8 @@
     <div v-if="game.status !== 'playing'" class="end">
       <p class="muted">Game over after {{ game.moves.length }} moves.</p>
       <div class="buttons">
-        <button type="button" class="new" :disabled="thinking" @click="emit('again', false)">Play again</button>
-        <button type="button" :disabled="thinking" @click="emit('again', true)">Switch colors</button>
-        <button type="button" :disabled="thinking" @click="emit('leave')">New game</button>
+        <button type="button" class="new" :disabled="thinking" @click="emit('again')">Play again</button>
+        <button type="button" :disabled="thinking" @click="emit('exit')">Exit Game</button>
         <button type="button" :disabled="thinking" @click="emit('replay')">Replay</button>
       </div>
     </div>
@@ -77,14 +78,15 @@
       <button type="button" :disabled="!canUndo" title="Take back your last move and the AI's answer" @click="emit('undo')">
         Undo
       </button>
-      <button type="button" class="new" :disabled="thinking || hinting" @click="emit('leave')">New game</button>
+      <button type="button" class="new" :disabled="!canExit" @click="question?.open()">Exit Game</button>
     </div>
+    <ExitDialog ref="question" @yes="emit('exit')" />
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { pointName } from '../composables/useGame';
+import { outcome, outcomeText, pointName } from '../composables/useGame';
 import type { AiMove, GameView, Hint } from '../composables/useGame';
 
 const props = defineProps<{
@@ -95,14 +97,16 @@ const props = defineProps<{
   winRate: number | null; // yours, 0..1
   canAsk: boolean; // may you ask for suggestions now?
   canUndo: boolean; // is there a move of yours to take back now?
+  canExit: boolean; // not while waiting for the server
   hinting: boolean; // waiting for the suggestions
   hint: Hint | null; // the suggestions, until you play
   error: string | null;
 }>();
-// again: a new game with the same opponent; swap = with the other color
-const emit = defineEmits<{ leave: []; again: [swap: boolean]; replay: []; hint: []; undo: [] }>();
+// again: a new game with the same opponent and colors
+const emit = defineEmits<{ exit: []; again: []; replay: []; hint: []; undo: [] }>();
 
 const showWinRate = ref(false);
+const question = ref<{ open: () => void } | null>(null); // exiting deletes an unfinished game, so ask first
 
 /** The AI's last move as a move number (1 = Black's first move); 0 if it isn't on the board. */
 const aiMoveNumber = computed(() => {
@@ -113,16 +117,9 @@ const aiMoveNumber = computed(() => {
 
 const headline = computed(() => {
   const g = props.game;
-  if (g.status === 'tie') return 'Draw: the board is full.';
-  if (g.status !== 'playing') return g.status === `${g.humanColor}_won` ? 'You won! 🎉' : 'The AI won.';
+  if (g.status !== 'playing') return outcomeText(g);
   if (props.thinking || g.toMove !== g.humanColor) return 'AI is thinking';
   return 'Your turn.';
-});
-
-const resultClass = computed(() => {
-  const g = props.game;
-  if (g.status === 'playing' || g.status === 'tie') return '';
-  return g.status === `${g.humanColor}_won` ? 'won' : 'lost';
 });
 </script>
 
@@ -190,28 +187,36 @@ p {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  border-radius: 8px;
-  background: #fff;
-  border: 1px solid #ddd;
 }
 .buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.winrate,
-.hint {
+.help {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   padding: 10px;
   border-radius: 8px;
   background: #fff;
   border: 1px solid #ddd;
 }
-.hint {
-  gap: 10px;
+.help button {
+  width: 100%;
+}
+.help [role='status'] > * {
+  margin-top: 10px;
+}
+/* the (i) lies on the button's right end; it is not a part of the button, so a click on it only opens the text */
+.with-tip {
+  position: relative;
+}
+.tip {
+  position: absolute;
+  inset: 0 9px 0 auto;
+  display: flex;
+  align-items: center;
 }
 .bar {
   height: 10px;
@@ -235,6 +240,10 @@ button {
 button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+.end button {
+  flex: 1 1 auto; /* the three of them fill one row */
+  padding: 6px 8px;
 }
 button.new {
   background: #2b2b2b;

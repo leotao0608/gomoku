@@ -190,6 +190,27 @@ describeWithDatabase('Saved games', () => {
     await undo({ gameId: '00000000-0000-4000-8000-000000000000' }).expect(404);
   });
 
+  it('exit: an unfinished game is deleted, a finished one is not', async () => {
+    const exit = (body: object) =>
+      request(app.getHttpServer()).post('/api/game/exit').send(body);
+    answers = [[6, 6]];
+    const { gameId } = await create('black');
+    await move(gameId, 7, 7).expect(200);
+    const { gameId: finished } = await create('black');
+    for (const col of [3, 4, 5, 6, 7]) {
+      answers = [[0, col * 2]];
+      await move(finished, 9, col).expect(200);
+    }
+
+    await exit({ gameId }).expect(204);
+    await exit({ gameId: finished }).expect(400);
+    await exit({ gameId }).expect(404); // already gone
+    await exit({}).expect(400);
+    await restart();
+    await request(app.getHttpServer()).get(`/api/game/${gameId}`).expect(404);
+    expect((await get(finished)).status).toBe('black_won');
+  });
+
   it('"My games": each browser sees its own games, the newest first', async () => {
     const createAs = async (player: string, humanColor: string) =>
       view(

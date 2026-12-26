@@ -183,6 +183,15 @@ const UNDO_MOVES = `
 `;
 
 /**
+ * Exit: delete one game, but never a finished one. Its stones go with it: the table moves says
+ * ON DELETE CASCADE.
+ * The value: $1 = game id.
+ */
+const DELETE_UNFINISHED = `
+  DELETE FROM games WHERE id = $1 AND status = 'playing'
+`;
+
+/**
  * All the SQL about games is in this file; the rest of the backend only calls these methods.
  * Without a database (DATABASE_URL not set) nothing is saved, and no saved game is ever found.
  */
@@ -238,6 +247,12 @@ export class GameRepository {
       if (rowCount !== 2)
         throw new Error(`undo deleted ${rowCount ?? 'no'} stones, not 2`);
     });
+  }
+
+  /** Delete an unfinished game with all its stones. */
+  async deleteUnfinished(gameId: string): Promise<void> {
+    if (!this.db.enabled) return;
+    await this.db.query(DELETE_UNFINISHED, [gameId]);
   }
 
   /** The saved game with this id, or null if there is none. */
