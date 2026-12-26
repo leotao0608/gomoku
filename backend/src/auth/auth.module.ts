@@ -8,6 +8,6 @@ import { AuthService } from './auth.service';
   imports: [DatabaseModule],
   controllers: [AuthController],
   providers: [AuthService, AuthRepository],
-  exports: [AuthService], // the game controller asks it who is playing
+  exports: [AuthService], // the other controllers ask it who sent a request
 })
 export class AuthModule {}

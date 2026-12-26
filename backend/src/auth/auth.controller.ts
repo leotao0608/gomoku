@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { MINUTE_MS, PASSWORD_PER_MINUTE } from '../rate-limit';
+import type { User } from './auth.repository';
 import { AuthService } from './auth.service';
 import type { Login } from './auth.service';
 import {
@@ -16,6 +17,7 @@ import { clearSessionCookie, SessionToken, setSessionCookie } from './session';
 export interface Account {
   available: boolean; // false: this server has no accounts (no database)
   username: string | null; // null: a guest
+  admin: boolean; // the site's owner: the page shows all messages. (Whether you may, the backend checks itself.)
 }
 
 /** Every request with a password: slow to check, and nobody should be able to try many of them. */
@@ -29,7 +31,7 @@ const PasswordLimit = () =>
  *   POST /api/auth/login     {username, password}      -> 200 Account, logged in
  *   POST /api/auth/logout                              -> 204
  *   POST /api/auth/password  {password, newPassword}   -> 204, all other browsers are logged out
- *   POST /api/auth/delete    {password}                -> 204, the account and its games are gone
+ *   POST /api/auth/delete    {password}                -> 204, the account, its games and messages are gone
  * Errors: 400 name or password not allowed, 401 wrong login / not logged in, 403 wrong password,
  *   409 name taken, 429 too many tries, 503 no database
  */
@@ -39,8 +41,7 @@ export class AuthController {
 
   @Get('me')
   async me(@SessionToken() token?: string): Promise<Account> {
-    const user = await this.auth.find(token);
-    return this.account(user?.username ?? null);
+    return this.account(await this.auth.find(token));
   }
 
   @Post('register')
@@ -103,10 +104,14 @@ export class AuthController {
 
   private welcome(res: Response, { user, token }: Login): Account {
     setSessionCookie(res, token);
-    return this.account(user.username);
+    return this.account(user);
   }
 
-  private account(username: string | null): Account {
-    return { available: this.auth.available, username };
+  private account(user: User | null): Account {
+    return {
+      available: this.auth.available,
+      username: user?.username ?? null,
+      admin: user?.admin ?? false,
+    };
   }
 }

@@ -50,10 +50,10 @@ export class AuthService {
     this.checkNewPassword(username, password);
     return this.run('registering failed', async () => {
       const passwordHash = await hashPassword(password);
-      const user = { id: randomUUID(), username, passwordHash };
-      if (!(await this.accounts.insertUser(user)))
+      const id = randomUUID();
+      if (!(await this.accounts.insertUser({ id, username, passwordHash })))
         throw new ConflictException('This username is already taken.');
-      return this.startSession(user, oldToken);
+      return this.startSession({ id, username, admin: false }, oldToken);
     });
   }
 
@@ -110,7 +110,7 @@ export class AuthService {
     });
   }
 
-  /** Delete the account with all its games. There is no way back. */
+  /** Delete the account with all its games and messages. There is no way back. */
   async deleteAccount(
     token: string | undefined,
     password: string,
@@ -146,11 +146,14 @@ export class AuthService {
   }
 
   /** A new token for every login. The one this browser had before stops working. */
-  private async startSession(user: User, oldToken?: string): Promise<Login> {
+  private async startSession(
+    { id, username, admin }: User,
+    oldToken?: string,
+  ): Promise<Login> {
     if (oldToken) await this.accounts.deleteSession(hashToken(oldToken));
     const token = newToken();
-    await this.accounts.insertSession(hashToken(token), user.id, SESSION_DAYS);
-    return { user: { id: user.id, username: user.username }, token };
+    await this.accounts.insertSession(hashToken(token), id, SESSION_DAYS);
+    return { user: { id, username, admin }, token };
   }
 
   /** Our own errors (401, 409, ...) go to the player; anything else is a broken database -> 503. */

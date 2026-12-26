@@ -42,6 +42,28 @@ describe('useAccount', () => {
     expect(a.state).toMatchObject({ available: true, username: 'leo', error: null });
   });
 
+  it('knows if it is the owner, and forgets it when they sign out', async () => {
+    answers.push([200, { available: true, username: 'leo', admin: true }], [204, null]);
+    await a.load();
+    expect(a.state.admin).toBe(true);
+    await a.logout();
+    expect(a.state).toMatchObject({ available: true, username: null, admin: false });
+  });
+
+  it('knows whether you are a guest only after asking, even if the server is down', async () => {
+    let reply!: (x: [number, unknown]) => void;
+    answers.push(new Promise((resolve) => (reply = resolve)));
+    const loading = a.load();
+    expect(a.state.asked).toBe(false); // "My games" for guests must not flash up for somebody who is signed in
+    reply([200, { available: true, username: 'leo' }]);
+    await loading;
+    expect(a.state).toMatchObject({ asked: true, username: 'leo' });
+
+    const offline = useAccount({ fetch: () => Promise.reject(new TypeError('Failed to fetch')) });
+    await offline.load();
+    expect(offline.state).toMatchObject({ asked: true, username: null });
+  });
+
   it.each(['login', 'register'] as const)('%s: sends name and password, then closes the form', async (form) => {
     a.open(form);
     answers.push([200, { available: true, username: 'Leo' }]);

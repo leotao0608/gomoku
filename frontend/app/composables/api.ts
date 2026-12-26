@@ -22,6 +22,11 @@ export function callAuth<T>(fetcher: typeof fetch, method: Method, path: string,
   return call<T>(fetcher, method, `/api/auth/${path}`, body);
 }
 
+/** Messages to the site's owner: backend/src/messages/messages.controller.ts. path: '' or e.g. '/unread' */
+export function callMessages<T>(fetcher: typeof fetch, method: Method, path: string, body?: object): Promise<T> {
+  return call<T>(fetcher, method, `/api/messages${path}`, body);
+}
+
 async function call<T>(fetcher: typeof fetch, method: Method, url: string, body?: object): Promise<T> {
   let res: Response;
   try {

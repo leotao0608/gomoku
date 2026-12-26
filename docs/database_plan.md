@@ -13,7 +13,7 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   is never edited again: the next change is a new file.
 - **The backend has its own database user** (`gomoku`), not the administrator `postgres`.
 - **The board is not stored**: it is rebuilt from the moves.
-- I write the SQL myself; Claude reviews it and does most of the NestJS wiring. (Except D6: Claude wrote all of it.)
+- I write the SQL myself; Claude reviews it and does most of the NestJS wiring. (Except D6 and D8: Claude wrote all of it.)
 
 ## Tables
 
@@ -46,6 +46,7 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
 | `username` | 3-20 letters, digits, `_`, `-`; unique, and "Leo" = "leo" |
 | `password_hash` | never the password itself (`backend/src/auth/password.ts`) |
 | `created_at` | when the account was made |
+| `is_admin` | the site's owner, who reads all messages (D8); only set by hand |
 
 `sessions`: one row per login (one browser)
 
@@ -54,6 +55,28 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
 | `token_hash` | the hash of the random token in the browser's cookie |
 | `user_id` | who is logged in with it |
 | `created_at`, `expires_at` | a login lasts 30 days |
+
+`conversations`: one row for each "Contact me" or "Report a bug"
+
+| column | meaning |
+|---|---|
+| `id` | a random uuid |
+| `kind`, `category` | contact / bug; only a bug has a category |
+| `user_id` | who wrote; empty for guests |
+| `name`, `email` | required for contact, optional for a bug |
+| `details` | for bugs: the browser, the window size, the game |
+| `done` | nothing more to do; false again when the visitor writes again |
+| `created_at` | when it was sent |
+
+`messages`: one row per message in a conversation
+
+| column | meaning |
+|---|---|
+| `id` | counts up, so it is also the order |
+| `conversation_id` | which conversation |
+| `from_admin` | true: the owner's answer |
+| `body` | the text |
+| `created_at`, `read_at` | `read_at` is empty until the other side opens it |
 
 ## Steps
 
@@ -101,8 +124,8 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
     with that id, and a click opens the replay from D4. After D6, the list can follow the account instead.
   - The page makes the id up (`frontend/app/composables/player.ts`, kept in localStorage) and sends it in the header
     `X-Player-Id`. Whoever knows an id can see its games, so it is never in an address (those end up in logs).
-  - `GET /api/game/mine` gives the newest 50 games. "My games" is on the start screen: a finished game opens its
-    replay, an unfinished one goes on where you left it.
+  - `GET /api/game/mine` gives the newest 50 games. "My games" is in the account menu, for guests on the start
+    screen: a finished game opens its replay, an unfinished one goes on where you left it.
   - Another browser, or cleared browser data = an empty list. Only accounts (D6) can solve that.
   - [x] `003_add_player_id.sql`: the new column
   - [x] `INSERT_GAME` saves the id
@@ -119,5 +142,19 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   - Change password: logs out all other browsers. Delete account: also deletes its games (ON DELETE CASCADE).
   - The record (won / lost / draw per level) counts all finished games of the account, above "My games".
   - On the page: "Sign in / Sign up" or your name in the top right corner, next to the settings. A click on the name
-    opens the account settings and "Sign out". Without a database the page shows nothing about accounts.
+    opens "My games", the account settings and "Sign out". Without a database the page shows nothing about accounts.
 - [ ] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups
+- [x] **D8.** Messages to the site's owner (before D7, because the page needed it)
+  - At the bottom of the page: "Contact me" and "Report a bug?". Guests can write too. Without a database both are
+    hidden. Only messages between a visitor and the owner: visitors writing to each other would need blocking,
+    reporting and somebody who checks the reports.
+  - "Messages" in the account menu: visitors see their own conversations with the answers, the owner sees all of them,
+    answers, and marks them as done. A guest can only be answered by email. The red number counts conversations with
+    something new; it is loaded with the page, not live.
+  - The owner is the account with `is_admin`. No request can set it, only SQL:
+    `UPDATE users SET is_admin = true WHERE username = '...';`
+  - Who may read what is a condition in the queries (`c.user_id = $1 OR $2`, `backend/src/messages/`), not only a hidden
+    button. Somebody else's conversation is a 404, like one that doesn't exist.
+  - Deleting an account deletes its conversations. Against spam: 5 new messages and 20 answers per minute and address.
+  - [ ] Later: an email to the owner when something new arrives (an email service with an HTTPS API; DigitalOcean blocks
+    the normal email ports)

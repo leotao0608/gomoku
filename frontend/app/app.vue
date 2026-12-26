@@ -7,8 +7,11 @@
         <AccountMenu
           v-if="account.available && !state.loading && !state.game && !replay.replay"
           :username="account.username"
+          :unread="messages.unread"
           :busy="account.busy"
           :error="account.form ? null : account.error"
+          @games="showList"
+          @messages="showMessages"
           @open="openForm"
           @logout="logout"
         />
@@ -28,6 +31,16 @@
       @register="register"
       @password="changePassword"
       @delete="deleteAccount"
+    />
+    <ContactDialog
+      :form="contact.form"
+      :username="account.username"
+      :busy="contact.busy"
+      :error="contact.error"
+      :sent="contact.sent"
+      @close="closeContact"
+      @switch="openContact"
+      @send="sendContact"
     />
 
     <main>
@@ -80,10 +93,34 @@
         @login="openForm('login')"
       />
 
+      <MessageThread
+        v-else-if="!state.game && messages.current"
+        :key="messages.current.id"
+        :conversation="messages.current"
+        :admin="account.admin"
+        :busy="messages.busy"
+        :error="messages.error"
+        @reply="reply"
+        @done="setDone"
+        @back="openMessages"
+      />
+
+      <MessageList
+        v-else-if="!state.game && messages.open"
+        :conversations="messages.list"
+        :admin="account.admin"
+        :busy="messages.busy"
+        :error="messages.error"
+        @show="showMessage"
+        @contact="openContact('contact')"
+        @close="closeMessages"
+      />
+
       <SetupPanel
         v-else-if="!state.game"
         :busy="state.thinking"
         :error="state.error"
+        :show-list="account.asked && !account.username"
         @start="newGame"
         @list="showList"
       />
@@ -105,7 +142,6 @@
           <ResultPopup
             v-if="resultOpen"
             :game="state.game"
-            :winning-line="winningLine"
             @replay="replayGame"
             @exit="exit"
             @close="closeResult"
@@ -135,18 +171,13 @@
 
     <footer>
       <span>DeepFive Gomoku</span>
-      <span aria-hidden="true">·</span>
-      <!-- rel="noopener noreferrer": the new tab can't reach back into this page, and isn't told where it came from -->
-      <a href="https://github.com/leotao0608" target="_blank" rel="noopener noreferrer">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <!-- the GitHub mark (Octicons "mark-github", MIT license) -->
-          <path
-            fill="currentColor"
-            d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
-          />
-        </svg>
-        GitHub
-      </a>
+      <!-- messages are kept in the database, so a server without one can't take any -->
+      <template v-if="account.available">
+        <span aria-hidden="true">·</span>
+        <button type="button" @click="openContact('contact')">Contact me</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" @click="openContact('bug')">Report a bug?</button>
+      </template>
     </footer>
   </div>
 </template>
@@ -157,6 +188,8 @@ import { playStoneSound } from './composables/stoneSound';
 import { fetchAsPlayer } from './composables/player';
 import { useAccount } from './composables/useAccount';
 import { useGame } from './composables/useGame';
+import { bugDetails, useContact } from './composables/useContact';
+import { useMessages } from './composables/useMessages';
 import { useMyGames } from './composables/useMyGames';
 import { usePrefs } from './composables/usePrefs';
 import { useReplay } from './composables/useReplay';
@@ -241,11 +274,41 @@ const {
   deleteAccount,
 } = useAccount({ fetch: fetcher });
 
-// your games; opened from the start screen
+// your games; opened from the account menu, or as a guest from the start screen
 const { state: list, open: openList, close: closeList, reset: resetList } = useMyGames({ fetch: fetcher });
 
+// the forms at the bottom of the page, and "Messages" in the account menu with the answers
+const {
+  state: contact,
+  open: openContact,
+  close: closeContact,
+  send: sendContact,
+} = useContact({ fetch: fetcher, details: () => bugDetails(replay.replay?.gameId ?? state.game?.gameId) });
+const {
+  state: messages,
+  open: openMessages,
+  show: showMessage,
+  reply,
+  setDone,
+  countUnread,
+  close: closeMessages,
+  reset: resetMessages,
+} = useMessages({ fetch: fetcher });
+
+watch(
+  () => contact.sent,
+  (sent) => {
+    if (sent && messages.open && !messages.current) void openMessages(); // it belongs in the list
+  },
+);
+async function showMessages(): Promise<void> {
+  hideList();
+  await loadAccount(); // still logged in? See showList()
+  if (account.username) await openMessages();
+}
 async function showList(): Promise<void> {
   state.error = null; // it was about the start screen
+  closeMessages();
   await loadAccount(); // still logged in? Maybe the login ran out, or the password was changed elsewhere
   await openList(!!account.username);
 }
@@ -259,6 +322,7 @@ watch(
   () => {
     closeReplay(); // another game: an old replay error is no longer of interest
     closeList(); // "Continue": when you leave that game, you see the start screen
+    closeMessages();
   },
 );
 
@@ -267,6 +331,8 @@ watch(
   () => account.username,
   (now, before) => {
     resetList();
+    resetMessages();
+    if (now) void countUnread();
     if (before) {
       hideList();
       leave(); // the game stays saved in the account
@@ -396,18 +462,19 @@ footer {
   color: #999;
   font-size: 0.8rem;
 }
-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+footer button {
+  padding: 0;
+  border: none;
+  background: none;
   color: #777;
-  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
 }
-footer a:hover {
+footer button:hover {
   color: #222;
   text-decoration: underline;
 }
-footer a:focus-visible {
+footer button:focus-visible {
   outline: 2px solid #2b6cb0;
   outline-offset: 2px;
 }

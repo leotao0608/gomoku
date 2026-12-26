@@ -5,6 +5,7 @@ import { DatabaseService } from '../database/database.service';
 export interface User {
   id: string;
   username: string;
+  admin: boolean; // the site's owner, who reads the messages
 }
 
 /** A user with what is needed to check the password. Never leaves the backend. */
@@ -19,7 +20,7 @@ const INSERT_USER = `
 
 /** The user with this name; "Leo" also finds "leo". The value: $1 = username. */
 const FIND_USER = `
-  SELECT id, username, password_hash FROM users WHERE lower(username) = lower($1)
+  SELECT id, username, is_admin, password_hash FROM users WHERE lower(username) = lower($1)
 `;
 
 /** The values: $1 = user id, $2 = the hash of the new password. */
@@ -43,7 +44,7 @@ const INSERT_SESSION = `
  * with the user whose id it has. The value: $1 = the hash of the token.
  */
 const FIND_SESSION = `
-  SELECT users.id, users.username FROM sessions
+  SELECT users.id, users.username, users.is_admin FROM sessions
   JOIN users ON users.id = sessions.user_id
   WHERE sessions.token_hash = $1 AND sessions.expires_at > now()
 `;
@@ -63,6 +64,17 @@ const DELETE_EXPIRED_SESSIONS = `
   DELETE FROM sessions WHERE expires_at <= now()
 `;
 
+interface UserRow {
+  id: string;
+  username: string;
+  is_admin: boolean;
+}
+const toUser = ({ id, username, is_admin }: UserRow): User => ({
+  id,
+  username,
+  admin: is_admin,
+});
+
 /** All the SQL about accounts (the SQL about games: ../game/game.repository.ts). */
 @Injectable()
 export class AuthRepository {
@@ -73,8 +85,8 @@ export class AuthRepository {
     return this.db.enabled;
   }
 
-  /** false: this name is already taken. */
-  async insertUser(user: StoredUser): Promise<boolean> {
+  /** A normal account, never the owner's. false: this name is already taken. */
+  async insertUser(user: Omit<StoredUser, 'admin'>): Promise<boolean> {
     try {
       const { id, username, passwordHash } = user;
       await this.db.query(INSERT_USER, [id, username, passwordHash]);
@@ -91,11 +103,10 @@ export class AuthRepository {
     const [row] = await this.db.query<{
       id: string;
       username: string;
+      is_admin: boolean;
       password_hash: string;
     }>(FIND_USER, [username]);
-    if (!row) return null;
-    const { id, username: name, password_hash } = row;
-    return { id, username: name, passwordHash: password_hash };
+    return row ? { ...toUser(row), passwordHash: row.password_hash } : null;
   }
 
   async deleteUser(userId: string): Promise<void> {
@@ -124,11 +135,8 @@ export class AuthRepository {
   }
 
   async findSession(tokenHash: string): Promise<User | null> {
-    const [user] = await this.db.query<{ id: string; username: string }>(
-      FIND_SESSION,
-      [tokenHash],
-    );
-    return user ?? null;
+    const [row] = await this.db.query<UserRow>(FIND_SESSION, [tokenHash]);
+    return row ? toUser(row) : null;
   }
 
   async deleteSession(tokenHash: string): Promise<void> {

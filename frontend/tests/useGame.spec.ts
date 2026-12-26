@@ -530,9 +530,9 @@ describe('helpers', () => {
   });
 
   it.each([
-    ['black', 'black_won', 'won', 'You won! 🎉'],
+    ['black', 'black_won', 'won', 'You won!'],
     ['white', 'black_won', 'lost', 'You lost'],
-    ['white', 'white_won', 'won', 'You won! 🎉'],
+    ['white', 'white_won', 'won', 'You won!'],
     ['black', 'white_won', 'lost', 'You lost'],
     ['black', 'tie', 'draw', 'Draw: the board is full'],
   ] as const)('you play %s, %s -> %s', (humanColor, status, how, text) => {

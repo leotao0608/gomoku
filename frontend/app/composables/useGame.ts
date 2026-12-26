@@ -418,7 +418,7 @@ export function outcome({ status, humanColor }: { status: Status; humanColor: Co
 /** The same in words, for a game that is over. */
 export function outcomeText(game: { status: Status; humanColor: Color }): string {
   const result = outcome(game);
-  if (result === 'won') return 'You won! 🎉';
+  if (result === 'won') return 'You won!';
   return result === 'lost' ? 'You lost' : 'Draw: the board is full';
 }
 

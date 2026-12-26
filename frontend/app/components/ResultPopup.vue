@@ -1,12 +1,11 @@
 <template>
   <!--
-    Over the board when the game has just ended: the result, and what to do next. It lies on the half of
-    the board without the winning five. A click anywhere else, or Esc, closes it.
+    In the middle of the board when the game has just ended: the result, and what to do next. A click
+    anywhere else, or Esc, closes it, and the whole board is visible again.
   -->
   <div
     ref="root"
     class="popup"
-    :class="{ low }"
     role="dialog"
     tabindex="-1"
     :aria-labelledby="titleId"
@@ -21,21 +20,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
-import { outcome, outcomeText, SIZE } from '../composables/useGame';
-import type { GameView, Move } from '../composables/useGame';
+import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
+import { outcome, outcomeText } from '../composables/useGame';
+import type { GameView } from '../composables/useGame';
 
-const props = defineProps<{ game: GameView; winningLine: Move[] }>();
+defineProps<{ game: GameView }>();
 const emit = defineEmits<{ replay: []; exit: []; close: [] }>();
 
 const titleId = useId();
 const root = ref<HTMLElement | null>(null);
-
-/** Is the winning five in the upper half (its middle at or above the middle row)? Then go to the lower half. */
-const low = computed(() => {
-  const line = props.winningLine;
-  return line.length > 0 && line.reduce((sum, [row]) => sum + row, 0) / line.length <= (SIZE - 1) / 2;
-});
 
 function onPointerDown(e: PointerEvent): void {
   if (!root.value?.contains(e.target as Node)) emit('close');
@@ -50,8 +43,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 <style scoped>
 .popup {
   position: absolute;
-  top: 24%;
-  left: 52%; /* the middle of the lines: the margin with the numbers is wider than the right one */
+  top: 50%;
+  left: 50%;
   z-index: 10; /* above the stones */
   translate: -50% -50%;
   box-sizing: border-box;
@@ -64,9 +57,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.35);
   text-align: center;
   animation: appear 0.2s ease-out;
-}
-.popup.low {
-  top: 79%;
 }
 .popup:focus {
   outline: none; /* the focus is only there for the keys, the popup itself is no button */

@@ -92,7 +92,7 @@
     </fieldset>
 
     <button type="submit" class="play" :disabled="busy">{{ busy ? 'Starting…' : 'Play' }}</button>
-    <button type="button" class="play second" :disabled="busy" @click="emit('list')">My games</button>
+    <button v-if="showList" type="button" class="play second" :disabled="busy" @click="emit('list')">My games</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </form>
 </template>
@@ -101,7 +101,11 @@
 import { ref } from 'vue';
 import type { Color, OpponentKind } from '../composables/useGame';
 
-defineProps<{ busy: boolean; error: string | null }>();
+defineProps<{
+  busy: boolean;
+  error: string | null;
+  showList: boolean; // "My games" here? Only for guests: with an account it is in the account menu
+}>();
 const emit = defineEmits<{ start: [color: Color, opponent: OpponentKind]; list: [] }>();
 
 const color = ref<Color>('black');

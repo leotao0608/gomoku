@@ -25,7 +25,7 @@
               <span class="result" :class="resultClass(g)">{{ resultText(g) }}</span>
               <span class="muted small">
                 <span class="sr-only">You played {{ g.humanColor }}.</span>
-                {{ LEVEL[g.opponent] }} · {{ when(g.createdAt) }}
+                {{ LEVEL[g.opponent] }} · {{ timeText(g.createdAt) }}
               </span>
             </span>
             <span class="action">{{ g.status === 'playing' ? 'Continue' : 'Replay' }}</span>
@@ -43,6 +43,7 @@
 </template>
 
 <script setup lang="ts">
+import { timeText } from '../composables/timeText';
 import { LEVEL, resultText } from '../composables/useMyGames';
 import type { GameSummary, LevelRecord } from '../composables/useMyGames';
 
@@ -61,10 +62,6 @@ function choose({ status, gameId }: GameSummary): void {
   if (status === 'playing') emit('continue', gameId);
   else emit('replay', gameId);
 }
-
-/** e.g. "Dec 24, 2026, 2:05 PM", in the time zone of the browser */
-const when = (time: string): string =>
-  new Date(time).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 function resultClass({ status, humanColor }: GameSummary): string {
   if (status === 'playing' || status === 'tie') return '';

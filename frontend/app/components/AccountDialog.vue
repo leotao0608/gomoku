@@ -51,7 +51,8 @@
           <!-- not shown: lets a password manager know whose password this is -->
           <input class="hidden" name="username" autocomplete="username" :value="username" tabindex="-1" readonly />
           <p v-if="form === 'delete'">
-            This deletes the account <b>{{ username }}</b> with all its games and its record. You can't undo it.
+            This deletes the account <b>{{ username }}</b> with all its games, its record and its messages. You can't
+            undo it.
           </p>
         </template>
 

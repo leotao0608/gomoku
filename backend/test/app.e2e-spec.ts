@@ -141,7 +141,11 @@ describe('Game API (HTTP)', () => {
   it('without a database there are no accounts, and the page can know that', async () => {
     const server = app.getHttpServer();
     const me = await request(server).get('/api/auth/me').expect(200);
-    expect(me.body).toEqual({ available: false, username: null });
+    expect(me.body).toEqual({
+      available: false,
+      username: null,
+      admin: false,
+    });
     const account = { username: 'leo', password: 'correct horse' };
     await request(server).post('/api/auth/register').send(account).expect(503);
     await request(server).post('/api/auth/login').send(account).expect(503);

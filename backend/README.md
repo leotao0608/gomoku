@@ -1,6 +1,6 @@
 # backend (NestJS)
 
-The game server: checks the moves, saves the games and accounts in PostgreSQL, and asks an AI for its answer:
+The game server: checks the moves, saves the games, accounts and messages in PostgreSQL, and asks an AI for its answer:
 Medium and Hard over HTTP (`../ai_service`, network + MCTS; Hard with a stronger network, 400 and 1600
 simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
@@ -9,6 +9,9 @@ API (all under `/api`): `POST /game/create`, `POST /game/move`, `POST /game/undo
 `POST /game/hint`, `GET /game/mine`, `GET /game/record`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
 Accounts: `GET /auth/me`, `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/password`, `/auth/delete`; see
 `src/auth/auth.controller.ts`. They need a database.
+Messages to the site's owner: `POST /messages`, `GET /messages`, `GET /messages/unread`, `POST /messages/:id/open`,
+`/messages/:id/reply`, `/messages/:id/done`; see `src/messages/messages.controller.ts`. The owner is the account with
+`is_admin`, which is only set by hand in the database: `UPDATE users SET is_admin = true WHERE username = '...';`
 
 ```powershell
 npm ci                 # once

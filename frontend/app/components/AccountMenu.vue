@@ -1,7 +1,7 @@
 <template>
   <!--
     Next to the settings button: "Sign in / Sign up" for guests, your name when you are signed in. A click
-    on the name opens a menu: the account settings, and below them "Sign out". On a phone there is only
+    on the name opens a menu: "My games" and "Messages", the account settings, and "Sign out". On a phone there is only
     room for an icon, or the first letter of the name.
   -->
   <div ref="root" class="account" @keydown.esc="open = false">
@@ -17,19 +17,28 @@
       <button
         type="button"
         class="corner"
-        :aria-label="`Account: ${username}`"
+        :aria-label="`Account: ${username}${unread ? `, new messages: ${unread}` : ''}`"
         :aria-expanded="open"
         :aria-controls="panelId"
         @click="open = !open"
       >
         <span class="letter" aria-hidden="true">{{ username.charAt(0).toUpperCase() }}</span>
         <span class="wide name">{{ username }}</span>
+        <span v-if="unread" class="new" aria-hidden="true">{{ unread }}</span>
       </button>
       <div v-show="open" :id="panelId" class="panel">
         <p class="who">Signed in as <b>{{ username }}</b></p>
-        <button type="button" class="item" @click="choose('password')">Change password</button>
-        <button type="button" class="item danger" @click="choose('delete')">Delete account</button>
-        <div class="last">
+        <div class="section">
+          <button type="button" class="item" @click="showGames">My games</button>
+          <button type="button" class="item" @click="showMessages">
+            Messages <span v-if="unread" class="new">{{ unread }}<span class="sr-only"> new</span></span>
+          </button>
+        </div>
+        <div class="section">
+          <button type="button" class="item" @click="choose('password')">Change password</button>
+          <button type="button" class="item danger" @click="choose('delete')">Delete account</button>
+        </div>
+        <div class="section">
           <button type="button" class="item" :disabled="busy" @click="emit('logout')">Sign out</button>
           <p v-if="error" class="error" role="alert">{{ error }}</p>
         </div>
@@ -44,10 +53,11 @@ import type { AccountForm } from '../composables/useAccount';
 
 const props = defineProps<{
   username: string | null; // null: a guest
+  unread: number; // conversations with something new
   busy: boolean;
   error: string | null;
 }>();
-const emit = defineEmits<{ open: [form: AccountForm]; logout: [] }>();
+const emit = defineEmits<{ games: []; messages: []; open: [form: AccountForm]; logout: [] }>();
 
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
@@ -61,6 +71,14 @@ watch(
 function choose(form: AccountForm): void {
   open.value = false;
   emit('open', form);
+}
+function showGames(): void {
+  open.value = false;
+  emit('games');
+}
+function showMessages(): void {
+  open.value = false;
+  emit('messages');
 }
 // a click outside the menu closes it
 function onPointerDown(e: PointerEvent): void {
@@ -76,6 +94,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 /* the same look as the settings button next to it */
 .corner {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -116,6 +135,35 @@ button:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* how many conversations have something new */
+.new {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #b00020;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.corner > .new {
+  position: absolute; /* on the button's corner */
+  top: -8px;
+  right: -8px;
+}
+/* hidden from the eye, but still there for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .panel {
   position: absolute;
   top: calc(100% + 6px);
@@ -134,7 +182,6 @@ p {
   margin: 0;
 }
 .who {
-  margin-bottom: 6px;
   color: #666;
 }
 .item {
@@ -158,7 +205,7 @@ p {
 .item.danger {
   color: #b00020;
 }
-.last {
+.section {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid #ddd6c8;

@@ -80,7 +80,11 @@ describeWithDatabase('Accounts', () => {
     const leo = browser();
     expect(await leo.me()).toBeNull();
     const res = await leo.register('Leo').expect(201);
-    expect(res.body).toEqual({ available: true, username: 'Leo' });
+    expect(res.body).toEqual({
+      available: true,
+      username: 'Leo',
+      admin: false,
+    });
     expect(await leo.me()).toBe('Leo');
 
     await leo.post('auth/logout').expect(204);

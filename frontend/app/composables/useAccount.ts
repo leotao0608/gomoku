@@ -12,6 +12,7 @@ import { callAuth, plainErrorText } from './api';
 export interface Account {
   available: boolean; // false: this server has no accounts
   username: string | null; // null: a guest
+  admin: boolean; // the site's owner, who sees all messages (the backend checks it again for each request)
 }
 
 export type AccountForm = 'login' | 'register' | 'password' | 'delete';
@@ -20,6 +21,8 @@ export function useAccount(deps: { fetch: typeof fetch }) {
   const state = reactive({
     available: false, // also false until the server has answered: no "Sign in" that flickers
     username: null as string | null,
+    admin: false,
+    asked: false, // do we know who you are? Until then a null username means nothing yet
     form: null as AccountForm | null, // which form is open
     busy: false, // waiting for the server
     error: null as string | null,
@@ -28,6 +31,7 @@ export function useAccount(deps: { fetch: typeof fetch }) {
 
   function show(account: Account): void {
     state.available = account.available;
+    state.admin = account.admin; // before the name: a new name makes the page load that person's messages
     state.username = account.username;
   }
 
@@ -37,6 +41,8 @@ export function useAccount(deps: { fetch: typeof fetch }) {
       show(await callAuth<Account>(deps.fetch, 'GET', 'me'));
     } catch {
       // the game itself will tell that the server is down
+    } finally {
+      state.asked = true;
     }
   }
 
@@ -79,7 +85,7 @@ export function useAccount(deps: { fetch: typeof fetch }) {
   async function logout(): Promise<void> {
     await run(async () => {
       await callAuth(deps.fetch, 'POST', 'logout');
-      state.username = null;
+      show({ available: true, username: null, admin: false });
     });
   }
 
@@ -93,8 +99,8 @@ export function useAccount(deps: { fetch: typeof fetch }) {
   async function deleteAccount(password: string): Promise<void> {
     await run(async () => {
       await callAuth(deps.fetch, 'POST', 'delete', { password });
-      state.username = null;
-      state.done = 'Your account and its games are deleted.';
+      show({ available: true, username: null, admin: false });
+      state.done = 'Your account, its games and its messages are deleted.';
     });
   }
 
