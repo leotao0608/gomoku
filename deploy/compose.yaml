@@ -5,7 +5,11 @@
 #     from Let's Encrypt by itself, renews it, compresses responses, and passes requests to the website
 #   - log files are capped, so they can't fill the disk over months
 #
+#   - PostgreSQL has a real password (.env), and "backup" saves the database every day
+#
 #   internet --443--> caddy --> frontend (Nuxt :3000) --/api--> backend (:3001) --/move--> ai (:8000)
+#                                                                    |
+#                                              backup (daily) ---> db (PostgreSQL :5432)
 #
 # On the server, in the folder with this file, Caddyfile and .env (see README.md here):
 #   docker compose pull       download the newest images
@@ -57,8 +61,11 @@ services:
       AI_URL: http://ai:8000
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
       RATE_LIMITS: ${RATE_LIMITS:-on} # off only for a load test (backend/src/rate-limit.ts)
+      DATABASE_URL: postgres://gomoku:${DB_PASSWORD:?add DB_PASSWORD to .env (README.md, step 3)}@db:5432/gomoku
     depends_on:
       ai:
+        condition: service_healthy
+      db:
         condition: service_healthy
     restart: unless-stopped
     <<: *logging
@@ -70,6 +77,64 @@ services:
     restart: unless-stopped
     <<: *logging
 
+  # No `ports:`, so only the containers here can reach the database, nobody on the internet.
+  # The tables are made by the backend when it starts (backend/migrations).
+  db:
+    image: postgres:18 # the same major version as on the laptop. A newer one can't read the old files!
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?add DB_PASSWORD to .env (README.md, step 3)}
+    configs:
+      - source: db_init
+        target: /docker-entrypoint-initdb.d/gomoku.sql
+        mode: 0444
+    volumes:
+      - db_data:/var/lib/postgresql # everything that is saved. Never `docker compose down -v`: -v deletes it
+    healthcheck:
+      # -h: over the network. While the very first start still sets things up, only the network is closed
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'gomoku', '-d', 'gomoku']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+    <<: *logging
+
+  backup:
+    image: postgres:18 # for its pg_dump
+    entrypoint: ['bash', '/backup.sh']
+    init: true # so that `docker compose stop` doesn't have to wait
+    environment:
+      PGHOST: db
+      PGDATABASE: gomoku
+      PGUSER: gomoku
+      PGPASSWORD: ${DB_PASSWORD:?add DB_PASSWORD to .env (README.md, step 3)}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      backend:
+        condition: service_healthy # then the tables exist
+    healthcheck: # "unhealthy" in `docker compose ps`: there is no backup from the last 25 hours
+      test: ['CMD-SHELL', 'find /backups -name "gomoku-*.dump" -mmin -1500 | grep -q .']
+      interval: 10m
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+    <<: *logging
+
+# Runs only once, when the database is still empty: gives the backend its own user, which may do
+# everything inside the database "gomoku" but is not the administrator. The administrator (postgres)
+# then loses its password, so it can only be used on the server itself (docker compose exec db ...).
+configs:
+  db_init:
+    content: |
+      \getenv password POSTGRES_PASSWORD
+      CREATE ROLE gomoku LOGIN PASSWORD :'password';
+      CREATE DATABASE gomoku OWNER gomoku;
+      ALTER ROLE postgres PASSWORD NULL;
+
 volumes:
   caddy_data:
   caddy_config:
+  db_data:

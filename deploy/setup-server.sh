@@ -53,6 +53,7 @@ echo "$APP_USER ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/90-$APP_USER"
 chmod 440 "/etc/sudoers.d/90-$APP_USER"
 visudo -cf "/etc/sudoers.d/90-$APP_USER"
 install -d -o "$APP_USER" -g "$APP_USER" "/home/$APP_USER/gomoku" # the app's folder (README.md step 3)
+install -d -m 700 -o "$APP_USER" -g "$APP_USER" "/home/$APP_USER/gomoku/backups" # the database's backups (backup.sh)
 
 echo "== 3. firewall + fail2ban"
 ufw default deny incoming

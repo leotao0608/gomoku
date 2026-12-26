@@ -2,14 +2,20 @@
 #   docker compose up --build -d      build what changed, start everything in the background
 #   docker compose ps                 what's running, and is it healthy?
 #   docker compose logs -f backend    follow one service's log (Ctrl+C stops following, not the app)
-#   docker compose down               stop and remove the containers
+#   docker compose down               stop and remove the containers (saved games and accounts stay;
+#                                     `docker compose down -v` deletes them too)
 # Then open http://localhost:3000
 #
 #   browser --> frontend (Nuxt, :3000) --/api--> backend (NestJS, :3001) --/move--> ai (FastAPI, :8000)
 #
+#                                                     |
+#                                                     db (PostgreSQL, :5432)
+#
+# This database is separate from the PostgreSQL installed on the laptop (npm run start:dev uses that one).
+#
 # Inside compose the services reach each other by NAME (http://backend:3001, http://ai:8000) on a
-# private network that compose creates. Only the website's port is published to the outside; the AI
-# and the backend can't be reached from outside at all.
+# private network that compose creates. Only the website's port is published to the outside; the AI,
+# the backend and the database can't be reached from outside at all.
 
 services:
   ai:
@@ -29,9 +35,12 @@ services:
     environment:
       AI_URL: http://ai:8000
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
+      DATABASE_URL: postgres://gomoku:only-on-the-laptop@db:5432/gomoku
     depends_on:
       ai:
         condition: service_healthy # wait until the model is loaded
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -45,3 +54,26 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+  # The tables are made by the backend when it starts (backend/migrations). A simple password is fine
+  # here because nothing outside can reach the database; the server has a real one (deploy/compose.yaml).
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: gomoku
+      POSTGRES_PASSWORD: only-on-the-laptop
+      POSTGRES_DB: gomoku
+    volumes:
+      - db_data:/var/lib/postgresql # kept when the container is removed
+    healthcheck:
+      # -h: over the network. While the very first start still sets things up, only the network is closed
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'gomoku', '-d', 'gomoku']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  db_data:

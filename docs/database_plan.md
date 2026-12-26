@@ -85,7 +85,7 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   - `backend/src/database/`: DatabaseService (connection pool, `query`, `transaction`) and `migrate.ts`; the table
     `schema_migrations` remembers which files have run. The driver is `pg`.
   - The address is `DATABASE_URL` in `backend/.env` (never in git; see `.env.example`). Without it the backend
-    still runs, without a database: Docker Compose and CI have none yet.
+    still runs, without a database.
   - `npm run test:e2e` tests the migrations and the rules of the tables in a real PostgreSQL. Every test makes its
     own schema and deletes it again, so your own tables are never touched. Skipped without a database.
 - [x] **D3.** GameService saves and loads games (same API). Your move and the AI's answer are saved together
@@ -144,6 +144,13 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   - On the page: "Sign in / Sign up" or your name in the top right corner, next to the settings. A click on the name
     opens "My games", the account settings and "Sign out". Without a database the page shows nothing about accounts.
 - [ ] **D7.** PostgreSQL in Docker Compose, in CI and on the server, with backups
+  - [x] Written (2026-12-26): a `db` container (PostgreSQL 18) in `compose.yaml` and `deploy/compose.yaml`. On the server
+    the backend's user is not the administrator, and its random password is only in the server's `.env`.
+  - [x] CI has a PostgreSQL too: the 100 HTTP and database tests all run there (before, the database ones were skipped).
+    CI also starts the server's version, makes a backup, deletes all games and puts the backup back.
+  - [x] Backups: `deploy/backup.sh` saves the database every day and keeps two weeks; `deploy/restore.sh` puts one back.
+    They are on the same server, so copy them to the laptop as well (`deploy/README.md`).
+  - [ ] First start on the server
 - [x] **D8.** Messages to the site's owner (before D7, because the page needed it)
   - At the bottom of the page: "Contact me" and "Report a bug?". Guests can write too. Without a database both are
     hidden. Only messages between a visitor and the owner: visitors writing to each other would need blocking,

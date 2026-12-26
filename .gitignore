@@ -35,3 +35,7 @@ Thumbs.db
 
 # Game records
 data/
+
+# Backups of the database (accounts, messages!)
+backups/
+*.dump

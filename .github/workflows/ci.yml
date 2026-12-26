@@ -4,10 +4,11 @@
 #
 #   cpp       C++ engines: compile with g++ and run tests.cpp
 #   python    the CNN code + the AI service (pytest), incl. the game against the C++ engine
-#   backend   NestJS: lint, compile, unit tests, HTTP tests
+#   backend   NestJS: lint, compile, unit tests, HTTP tests and database tests (with a real PostgreSQL)
 #   frontend  Nuxt: type check, tests, production build
 #   app       only if all of the above pass: docker compose builds and starts the WHOLE app, then
-#             tools/smoke_test.mjs plays through it like a browser
+#             tools/smoke_test.mjs plays through it like a browser. Then the same with the server's
+#             version (deploy/compose.yaml), where it also makes a backup and puts it back
 #   publish   only on main, only if app passed: builds the three server images and pushes them to
 #             GitHub's container registry (ghcr.io), where the server downloads them (deploy/README.md)
 name: CI
@@ -68,6 +69,18 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres: # an empty database next to the tests, only for this run
+        image: postgres:18
+        env:
+          POSTGRES_USER: gomoku
+          POSTGRES_PASSWORD: only-for-ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U gomoku"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://gomoku:only-for-ci@localhost:5432/gomoku # without it these tests are skipped
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -82,7 +95,7 @@ jobs:
         run: npm run build
       - name: Unit tests
         run: npm test
-      - name: HTTP tests
+      - name: HTTP and database tests
         run: npm run test:e2e
 
   frontend:
@@ -121,7 +134,37 @@ jobs:
         run: docker compose logs --no-color
       - name: Stop the app
         if: always()
-        run: docker compose down
+        run: docker compose down -v # -v: also delete its (test) database
+
+      # The server's version, with the images from above instead of downloaded ones, and http instead of https
+      - name: Start the server's version (waits until all are healthy and there is a first backup)
+        working-directory: deploy
+        run: |
+          mkdir backups
+          echo "SITE_ADDRESS=http://localhost" > .env
+          echo "IMAGES=gomoku" >> .env
+          echo "DB_PASSWORD=$(openssl rand -hex 32)" >> .env
+          docker compose up -d --wait
+      - name: Smoke test through Caddy
+        run: node tools/smoke_test.mjs http://localhost
+      - name: Make a backup, delete all games, put the backup back
+        working-directory: deploy
+        run: |
+          moves() { docker compose exec -T db psql -U postgres -d gomoku -tAc 'SELECT count(*) FROM moves'; }
+          before=$(moves)
+          docker compose exec -T backup bash /backup.sh once
+          docker compose exec -T db psql -U postgres -d gomoku -c 'TRUNCATE games CASCADE'
+          [ "$(moves)" = 0 ]
+          bash restore.sh "$(ls -t backups/*.dump | head -1)"
+          echo "stones before: $before, after: $(moves)"
+          [ "$before" -gt 0 ] && [ "$(moves)" = "$before" ]
+          docker compose up -d --wait
+      - name: Smoke test after putting the backup back
+        run: node tools/smoke_test.mjs http://localhost
+      - name: Show the server's logs (only if something failed)
+        if: failure()
+        working-directory: deploy
+        run: docker compose logs --no-color
 
   publish:
     needs: app
