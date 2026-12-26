@@ -1321,6 +1321,17 @@ best -> the candidate becomes the best if it wins >= 55%.
     154-45-1 = 77.3%, vs MinMax depth 6 70-2. Defend blunders 5 of 200 (best_r002: 3, best_r003: 4).
     Held-out loss 2.178 -> 2.166 (round 3: 2.210 -> 2.188). It rose to 2.233 in epoch 1 and was only back
     below the start after epoch 6, in round 3 also after epoch 6.
+    Learning rate 1e-4 instead of 3e-4 on the same data, stopped after 4 of 8 epochs: held-out loss 2.188,
+    2.178, 2.177, 2.176 (3e-4: 2.233, 2.226, 2.201, 2.189, ... 2.166 after epoch 8). It rises less at first,
+    but then falls slowly, and the lead shrank from 0.045 to 0.013. Not finished, so not decided; 3e-4 stays.
+    -- round 5 (2026-12-25): refused, best_r004 stays. vs best_r004 99-93-8 = 51.5% +- 6.1%, vs run1 152-44-4
+    = 77.0% (round 4: 77.3%), vs MinMax depth 6 70-2. Held-out loss 2.148 -> 2.144, the smallest gain so far
+    (round 3: 0.022, round 4: 0.012); no overfitting (value error 0.556 -> 0.554).
+    Measured per round of held-out games: the gap got better on rounds 3-5 (4x64 games, 0.001 to 0.018), but
+    not on rounds 1-2 (4x32 games). So 40% of the training went into games that teach it nothing new. Next:
+    the same training with only rounds 3-5 and 4 epochs (--window 3 --epochs 4).
+    Laptop: Lenovo's cooling mode (Fn+Q) limits the CPU. Loud mode: 454 games/hour (quiet: 280-300).
+    Copies per round: 29, 31, 27, 48, 73, 85 of 2,000. Still few, but rising.
   - Training got 3x slower after 4 epochs: weight decay shrinks unused weights below 1e-38, and the CPU
     is very slow with such numbers. train.py and train_selfplay.py now count them as 0 (same losses).
   - train_selfplay.py measures held-out games in one orientation only, which hid the 4x64's lead (gap
