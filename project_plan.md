@@ -909,8 +909,8 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
 #### Decided before 7c (2026-12-13)
 
 - Repo layout: ONE monorepo = this repo. gomoku-online's backend/ and frontend/ move here as top-level
-  backend/ and frontend/ with `git subtree` (keeps their commit history); its docs/PROJECT_PLAN.md is
-  copied to docs/web_plan_2026-10.md. One docker-compose, one CI, one README. The old gomoku-online
+  backend/ and frontend/ with `git subtree` (keeps their commit history).
+  One docker-compose, one CI, one README. The old gomoku-online
   repo stays on GitHub unchanged (archive it later). Its unused backend/gomoku_MinMax.cpp + .exe are
   deleted after the move (the C++ engines live in search_algorithms/).
 - The TypeScript MinMax stays in NestJS as the weak opponent ("easy"); the network + MCTS is the
@@ -1166,9 +1166,14 @@ GET  /health ->  {"ok": true, "model": "run1", "epoch": 19, "default_simulations
      and the win-rate history come from the stored game instead of page memory.
   5. Phones: tap once to preview, again to place; keyboard play; dark mode; favicon + Open Graph
      tags (link previews); local win/loss counts in localStorage.
+  6. The page never scrolls -- done (2026-12-26): it is exactly as high as the window (100dvh), and
+     <main> is a size container, so the board's cells are computed from the free space (cqw / cqh).
+     Lists and the frame with the texts scroll inside themselves. A window higher than wide has the
+     frame below the board. The (i) texts are popovers (above everything, never cut off).
+     Checked with a script: 7 pages at up to 26 window sizes, 320x568 to 2560x1300.
   Later, with backend changes: undo, a hint move.
 
-After 7f: PostgreSQL (save games), accounts, online PvP (old plan in docs/web_plan_2026-10.md)
+After 7f: PostgreSQL (save games), accounts, online PvP
 
 ### later stages
 

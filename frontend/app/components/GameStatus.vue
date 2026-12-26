@@ -1,14 +1,15 @@
 <template>
   <aside class="status">
-    <p class="who">
-      You: <b>{{ game.humanColor }}</b> · AI: <b>{{ game.aiColor }}</b> ({{ game.opponent }})
-    </p>
-
-    <p class="headline" :class="outcome(game)" role="status">
-      {{ headline }}<span v-if="slow && game.status === 'playing'" class="dots" aria-hidden="true"
-        ><span>.</span><span>.</span><span>.</span></span
-      >
-    </p>
+    <div class="top">
+      <p class="who">
+        You: <b>{{ game.humanColor }}</b> · AI: <b>{{ game.aiColor }}</b> ({{ game.opponent }})
+      </p>
+      <p class="headline" :class="outcome(game)" role="status">
+        {{ headline }}<span v-if="slow && game.status === 'playing'" class="dots" aria-hidden="true"
+          ><span>.</span><span>.</span><span>.</span></span
+        >
+      </p>
+    </div>
 
     <p v-if="lastAi" class="muted line">
       <span v-if="aiMoveNumber">Move {{ aiMoveNumber }}:</span> AI played <b>{{ pointName(lastAi.move) }}</b>
@@ -23,30 +24,32 @@
 
     <!-- help from the AI, only when you ask for it: the win rate, and its best moves for you -->
     <div class="help">
-      <button type="button" :disabled="game.opponent === 'easy'" @click="showWinRate = !showWinRate">
-        {{ showWinRate ? 'Hide win rate' : 'Show win rate' }}
-      </button>
-      <p v-if="game.opponent === 'easy'" class="muted small">The AI in easy mode doesn't estimate the win rate.</p>
-      <template v-else-if="showWinRate">
-        <template v-if="winRate !== null">
-          <p class="small line">
-            Your win rate: <b>{{ Math.round(winRate * 100) }}%</b>
-            <InfoTip label="About the win rate">
-              <span class="para">
-                Winning rate AI estimates: -1 to 1
-              </span>
-              <span>Your winning rate = (1 − AI winning rate) / 2</span>
-            </InfoTip>
-          </p>
-          <div class="bar" :aria-label="`your win rate ${Math.round(winRate * 100)} percent`">
-            <div class="you" :style="{ width: `${winRate * 100}%` }" />
-          </div>
+      <div class="part rate">
+        <button type="button" :disabled="game.opponent === 'easy'" @click="showWinRate = !showWinRate">
+          {{ showWinRate ? 'Hide win rate' : 'Show win rate' }}
+        </button>
+        <p v-if="game.opponent === 'easy'" class="muted small">The AI in easy mode doesn't estimate the win rate.</p>
+        <template v-else-if="showWinRate">
+          <template v-if="winRate !== null">
+            <p class="small line">
+              Your win rate: <b>{{ Math.round(winRate * 100) }}%</b>
+              <InfoTip label="About the win rate">
+                <span class="para">
+                  Winning rate AI estimates: -1 to 1
+                </span>
+                <span>Your winning rate = (1 − AI winning rate) / 2</span>
+              </InfoTip>
+            </p>
+            <div class="bar" :aria-label="`your win rate ${Math.round(winRate * 100)} percent`">
+              <div class="you" :style="{ width: `${winRate * 100}%` }" />
+            </div>
+          </template>
+          <p v-else class="muted small">No estimate yet: the AI gives one after its first move.</p>
         </template>
-        <p v-else class="muted small">No estimate yet: the AI gives one after its first move.</p>
-      </template>
+      </div>
 
       <!-- the suggestions are gone after your move -->
-      <div v-if="game.status === 'playing'">
+      <div v-if="game.status === 'playing'" class="part">
         <div class="with-tip">
           <button type="button" :disabled="!canAsk" @click="emit('hint')">Show AI suggestions</button>
           <span class="tip">
@@ -134,6 +137,11 @@ const headline = computed(() => {
 p {
   margin: 0;
 }
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .headline {
   font-size: 1.25rem;
   font-weight: 600;
@@ -188,6 +196,16 @@ p {
   flex-direction: column;
   gap: 10px;
 }
+/* The buttons at the bottom are always visible: if the texts are higher than the frame (a small window),
+   they scroll under them. --pad: as much room as at the frame's other sides (app.vue). */
+.status > .end,
+.status > .buttons {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-bottom: var(--pad, 0px);
+  background: #faf7f0;
+}
 .buttons {
   display: flex;
   flex-wrap: wrap;
@@ -201,6 +219,11 @@ p {
   border-radius: 8px;
   background: #fff;
   border: 1px solid #ddd;
+}
+.rate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .help button {
   width: 100%;
@@ -228,6 +251,73 @@ p {
   height: 100%;
   background: #2b6cb0;
   transition: width 0.3s;
+}
+/* The frame is below the board (the same condition as in app.vue), where the height is short: "Undo" and
+   "Exit Game" are at the top right, and the two kinds of help are beside each other. */
+@container main (max-width: 830px) and (max-aspect-ratio: 21/20) {
+  .status {
+    gap: 8px;
+  }
+  .top {
+    flex-direction: column-reverse;
+    gap: 0;
+  }
+  .top:has(~ .buttons) {
+    padding-right: 136px; /* the two buttons */
+  }
+  .status > .buttons {
+    position: absolute;
+    inset: var(--pad) var(--pad) auto auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 0;
+  }
+  .status > .buttons button {
+    padding: 7px 8px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .headline {
+    font-size: min(1.25rem, 5.4cqw);
+  }
+  .who {
+    font-size: 0.75rem;
+  }
+  .line {
+    font-size: 0.85rem;
+  }
+  .help {
+    flex-direction: row;
+    padding: 8px;
+  }
+  .help:last-of-type,
+  .error {
+    margin-bottom: var(--pad);
+  }
+  .part {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .part:last-child {
+    flex-grow: 1.15; /* its button has the longer text */
+  }
+  .help button:not(.icon) {
+    padding: 6px 4px;
+    font-size: min(0.8rem, 3.4cqw);
+    white-space: nowrap;
+  }
+  .help .with-tip > button {
+    padding-right: 24px; /* the (i) */
+  }
+  .tip {
+    right: 5px;
+  }
+  .rate {
+    gap: 8px;
+  }
+  .end {
+    gap: 6px;
+  }
 }
 button {
   align-self: flex-start;

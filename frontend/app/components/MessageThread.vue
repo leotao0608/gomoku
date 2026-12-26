@@ -107,9 +107,14 @@ const mailto = computed(() => {
   max-width: 520px; /* as wide as the start screen */
 }
 .top {
+  position: sticky; /* the title and "Back" stay when the rest scrolls */
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-bottom: 4px;
+  background: #f4f1ea; /* the page's color: what scrolls under it is hidden */
 }
 h2 {
   margin: 0;

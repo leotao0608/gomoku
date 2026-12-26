@@ -1,11 +1,13 @@
 <template>
   <!-- beside the board in a replay: the win-rate chart, and what the AI thinks about your moves -->
   <aside class="panel">
-    <p class="muted">
-      You: <b>{{ replay.humanColor }}</b> · AI: <b>{{ replay.humanColor === 'black' ? 'white' : 'black' }}</b>
-      ({{ replay.opponent }})
-    </p>
-    <p class="headline">{{ result }}</p>
+    <div class="top">
+      <p class="muted">
+        You: <b>{{ replay.humanColor }}</b> · AI: <b>{{ replay.humanColor === 'black' ? 'white' : 'black' }}</b>
+        ({{ replay.opponent }})
+      </p>
+      <p class="headline">{{ result }}</p>
+    </div>
 
     <section class="card">
       <h2>
@@ -62,7 +64,9 @@
       </div>
     </section>
 
-    <button type="button" class="back" @click="emit('close')">Back</button>
+    <div class="bottom">
+      <button type="button" @click="emit('close')">Back</button>
+    </div>
   </aside>
 </template>
 
@@ -120,6 +124,11 @@ p,
 h2 {
   margin: 0;
 }
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .headline {
   font-size: 1.25rem;
   font-weight: 600;
@@ -163,7 +172,6 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-height: 10em; /* the page doesn't jump while the AI is looking */
 }
 .list {
   margin-top: 4px;
@@ -202,8 +210,13 @@ button[aria-pressed='true'] {
   border-color: #1a7f37;
   color: #fff;
 }
-.back {
-  align-self: flex-start;
+/* always visible: if the frame is too low for everything, the rest scrolls under this strip */
+.bottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-bottom: var(--pad, 0px); /* as much room as at the frame's other sides (app.vue) */
+  background: #faf7f0;
 }
 .link {
   padding: 0;
@@ -214,5 +227,64 @@ button[aria-pressed='true'] {
 }
 .error {
   color: #b00020;
+}
+/* a low window, e.g. on a laptop: everything a bit closer together */
+@container main (max-height: 540px) {
+  .panel,
+  .top {
+    gap: 8px;
+  }
+  .card {
+    gap: 8px;
+    padding: 9px 12px;
+  }
+}
+/* The frame is below the board (the same condition as in app.vue): the chart and the suggestions are beside
+   each other, and "Back" is at the top right. */
+@container main (max-width: 830px) and (max-aspect-ratio: 21/20) {
+  .panel {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    gap: 8px;
+  }
+  .top {
+    grid-area: 1 / 1 / 2 / 3;
+    flex-direction: column-reverse;
+    gap: 0;
+  }
+  .top .muted {
+    font-size: 0.85rem;
+  }
+  .bottom {
+    position: static;
+    grid-area: 1 / 2;
+    align-self: center;
+    justify-self: end;
+    padding: 0;
+  }
+  .card {
+    gap: 8px;
+    min-width: 0;
+    margin-bottom: var(--pad);
+    padding: 8px;
+  }
+}
+@container main (max-width: 480px) and (max-aspect-ratio: 21/20) {
+  h2 {
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+  .small,
+  .verdict {
+    font-size: 0.8rem;
+  }
+  .with-tip button:not(.icon) {
+    padding: 6px 24px 6px 4px; /* right: the (i) */
+    font-size: min(0.8rem, 3.4cqw);
+    white-space: nowrap;
+  }
+  .tip {
+    right: 5px;
+  }
 }
 </style>

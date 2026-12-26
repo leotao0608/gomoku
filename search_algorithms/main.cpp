@@ -85,7 +85,7 @@ int main(){
     return 0;
 }
 /*
-cd C:/Users/Lisaq/Documents/GitHub/gomoku/search_algorithms
+cd search_algorithms
 g++ -std=c++17 -O2 -Wall main.cpp board.cpp player.cpp game.cpp MinMax.cpp MCTS.cpp -o play
 ./play
 */

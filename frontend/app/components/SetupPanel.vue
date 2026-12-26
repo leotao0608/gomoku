@@ -252,4 +252,61 @@ input:focus-visible + .card {
   margin: 0;
   color: #b00020;
 }
+/* a small phone: the same page, a bit smaller, so "Play" is visible without scrolling */
+@container main (max-width: 480px) and (max-height: 540px) {
+  .setup {
+    gap: 12px;
+  }
+  .cards {
+    gap: 8px;
+  }
+  .card {
+    gap: 2px;
+    padding: 8px;
+  }
+  .sub {
+    font-size: 0.8rem;
+  }
+  .stone {
+    width: 20px;
+    height: 20px;
+  }
+  .level {
+    margin-bottom: 0;
+    line-height: 22px;
+  }
+  .play {
+    padding: 9px;
+  }
+  .play.second {
+    margin-top: -4px;
+    padding: 7px;
+  }
+}
+/* a phone held sideways: the two questions beside each other, and the two buttons below them */
+@container main (min-width: 540px) and (max-height: 440px) {
+  .setup {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 12px 20px;
+    max-width: 800px;
+  }
+  fieldset {
+    display: flex; /* so the cards of both questions are equally high */
+    flex-direction: column;
+  }
+  .cards {
+    flex: 1;
+  }
+  .card {
+    padding: 10px;
+  }
+  .play.second {
+    margin-top: 0;
+  }
+  .play:last-of-type:not(.second),
+  .error {
+    grid-column: 1 / -1;
+  }
+}
 </style>

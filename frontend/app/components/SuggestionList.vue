@@ -41,6 +41,15 @@ li {
 li b {
   min-width: 2.2em; /* the win rates stand in one column: "F7" is shorter than "F10" */
 }
+/* the frame is below the board (the same condition as in app.vue): only half as wide */
+@container main (max-width: 830px) and (max-aspect-ratio: 21/20) {
+  li {
+    flex-wrap: wrap;
+    gap: 2px 5px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+}
 /* the same look as the markers on the board (GameBoard.vue) */
 .rank {
   display: flex;

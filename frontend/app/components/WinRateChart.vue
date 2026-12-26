@@ -104,7 +104,7 @@ svg {
   display: block;
   width: 100%;
   cursor: pointer;
-  touch-action: pan-y; /* a finger can still scroll the page up and down over the chart */
+  touch-action: pan-y; /* a finger can still scroll the frame up and down over the chart */
   user-select: none;
 }
 .grid {
@@ -118,6 +118,15 @@ svg {
 .tick {
   font-size: 11px;
   fill: #777;
+}
+/* on a phone the whole drawing is small (the same condition as in ReplayPanel.vue): larger texts in it */
+@container main (max-width: 480px) and (max-aspect-ratio: 21/20) {
+  svg {
+    overflow: visible; /* "100%" is a bit wider than its place */
+  }
+  .tick {
+    font-size: 20px;
+  }
 }
 .curve {
   fill: none;

@@ -13,7 +13,6 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
   is never edited again: the next change is a new file.
 - **The backend has its own database user** (`gomoku`), not the administrator `postgres`.
 - **The board is not stored**: it is rebuilt from the moves.
-- I write the SQL myself; Claude reviews it and does most of the NestJS wiring. (Except D6 and D8: Claude wrote all of it.)
 
 ## Tables
 

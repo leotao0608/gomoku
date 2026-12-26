@@ -76,11 +76,19 @@ function stoneClass(r: number, c: number) {
 
 <style scoped>
 .board {
-  /* 15 cells + 0.8 for the labels; 42px = the page's margins (32) + the padding below (10) */
-  --cell: min(34px, calc((100vw - 42px) / 15.8));
+  /* As large as fits into the main part of the page (app.vue), in both directions, but at most 34px a cell.
+     15.8 = 15 cells + 0.8 for the labels; 10px = the padding below; --beside, --below, --slider = the room
+     app.vue keeps free for what is around the board. */
+  --cell: min(
+    34px,
+    calc((100cqw - 10px - var(--beside, 0px)) / 15.8),
+    calc((100cqh - 10px - var(--below, 0px) - var(--slider, 0px)) / 15.8)
+  );
   display: grid;
   grid-template-columns: calc(var(--cell) * 0.8) repeat(15, var(--cell));
   grid-template-rows: calc(var(--cell) * 0.8) repeat(15, var(--cell));
+  width: max-content; /* not wider than its cells: a very small board is narrower than the slider below it */
+  margin: 0 auto;
   background: #e3b86f;
   padding: 0 10px 10px 0;
   border-radius: 6px;
