@@ -144,6 +144,9 @@ jobs:
           echo "SITE_ADDRESS=http://localhost" > .env
           echo "IMAGES=gomoku" >> .env
           echo "DB_PASSWORD=$(openssl rand -hex 32)" >> .env
+          # Only http is tested, so Caddy gets only port 80 here: on 2026-12-26 port 443 was already taken on
+          # GitHub's machine. docker compose reads this second file by itself; the server doesn't have it.
+          printf 'services:\n  caddy:\n    ports: !override ["80:80"]\n' > compose.override.yaml
           docker compose up -d --wait
       - name: Smoke test through Caddy
         run: node tools/smoke_test.mjs http://localhost
@@ -164,7 +167,9 @@ jobs:
       - name: Show the server's logs (only if something failed)
         if: failure()
         working-directory: deploy
-        run: docker compose logs --no-color
+        run: |
+          sudo ss -ltnup '( sport = :80 or sport = :443 )' # which program has these ports?
+          docker compose logs --no-color
 
   publish:
     needs: app
