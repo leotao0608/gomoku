@@ -1,5 +1,5 @@
 # DeepFive Gomoku
-DeepFive Gomoku is a website where you can play Gomoku against an AI. There are three difficulty levels, from a classic search algorithm to a neural network that improved by playing against itself.
+DeepFive Gomoku is a website where you can play Gomoku against an AI. There are three difficulty levels, from a classic search algorithm to a neural network that improved by playing against itself.  
 **[▶ Play it here](https://201-79-49-81.sslip.io)**
 ![A game against the Hard AI, with the win rate and the AI's suggestions](docs/images/website_game.png)
 
