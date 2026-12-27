@@ -15,10 +15,7 @@
       <span v-if="aiMoveNumber">Move {{ aiMoveNumber }}:</span> AI played <b>{{ pointName(lastAi.move) }}</b>
       <template v-if="lastAi.seconds">
         · {{ lastAi.seconds.toFixed(2) }} s
-        <InfoTip label="About the AI's time">
-          How long the AI thought about this move on the server. Waiting in line and the trip over the internet
-          are not included.
-        </InfoTip>
+        <InfoTip label="About the AI's time">The model's actual response time</InfoTip>
       </template>
     </p>
 
@@ -53,10 +50,7 @@
         <div class="with-tip">
           <button type="button" :disabled="!canAsk" @click="emit('hint')">Show AI suggestions</button>
           <span class="tip">
-            <InfoTip label="About the AI's suggestions">
-              <span class="para">The AI searches this position for you and marks its three best moves on the board.</span>
-              <span class="para">The win rate is your chance if you play that move, as the AI sees it.</span>
-            </InfoTip>
+            <InfoTip label="About the AI's suggestions">AI suggestions on your current move.</InfoTip>
           </span>
         </div>
         <div role="status">

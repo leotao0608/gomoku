@@ -49,12 +49,9 @@
             <span class="sub">Stronger network + longer search</span>
           </label>
           <InfoTip label="About the hard AI">
-            <span class="para"><b>A stronger neural network + Monte Carlo Tree search</b>:</span>
-            <span class="para">
-              A bigger network than Medium's (a ResNet, 4 blocks × 64 filters). It learned from the same
-              tournament games, then from 10,000 games of AI self-play, trained for around 22 hours.
-            </span>
-            <span class="para">The search covers up to 800 simulations per move. (Longer thinking time.)</span>
+            <span class="para"><b>A strong neural network + Monte Carlo Tree search</b>:</span>
+            <span class="para">4 blocks × 64 filters ResNet Convolution Network with 800 simulations</span>
+            <span class="para">(Longer thinking time.)</span>
           </InfoTip>
         </div>
         <div class="choice">
@@ -66,12 +63,9 @@
             <span class="sub">Neural network + search</span>
           </label>
           <InfoTip label="About the medium AI">
-            <span class="para"><b>A neural network + Monte Carlo Tree search</b>:</span>
-            <span class="para">
-              The network (a ResNet, 4 blocks × 32 filters) learned from ~1 million positions of
-               tournament games, trained for around 4 hours. 
-            </span>
-            <span class="para">The search covers 400 simulations per move. (Medium thinking time.)</span>
+            <span class="para"><b>A medium level neural network + Monte Carlo Tree search</b>:</span>
+            <span class="para">4 blocks × 32 filters ResNet Convolution Network with 400 simulations</span>
+            <span class="para">(Medium thinking time.)</span>
           </InfoTip>
         </div>
         <div class="choice">

@@ -6,20 +6,25 @@
     The text goes between the tags: that's a "slot", the parent fills it in.
 
     It opens three ways, because not everyone has a mouse:
-      mouse     hover over the (i)                  -> open while the mouse is over it (or the popup)
-      touch     tap the (i); tap anywhere else       -> open / close (phones have no hover)
+      mouse     hover over the (i)                  -> open while the mouse is on it; a click does nothing
+      touch     tap the (i); tap it or anything else -> open / close (phones have no hover)
       keyboard  Tab onto the (i); Esc or Tab away    -> open / close
   -->
-  <span ref="root" class="infotip" @pointerenter="onEnter" @pointerleave="onLeave" @keydown.esc="close">
+  <span ref="root" class="infotip" @keydown.esc="close">
+    <!-- mousedown.prevent: a click doesn't focus the button, the focus is only for the keyboard -->
     <button
       type="button"
       class="icon"
       :aria-label="label"
       :aria-expanded="open"
       :aria-describedby="open ? id : undefined"
-      @click="pinned = !pinned"
+      @pointerenter="onEnter"
+      @pointerleave="hovered = false"
+      @pointerdown="pressedWith = $event.pointerType"
+      @mousedown.prevent
+      @click="onClick"
       @focus="onFocus"
-      @blur="keyboard = false"
+      @blur="keyboard = pinned = false"
     >
       i
     </button>
@@ -48,33 +53,28 @@ defineProps<{ label: string }>();
 const id = useId(); // a unique id (the same on the server and in the browser), links button and popup
 
 // three independent reasons to be open; any one is enough
-const hovered = ref(false); // the mouse is over the (i) or the popup
+const hovered = ref(false); // the mouse is over the (i)
 const keyboard = ref(false); // focused with the keyboard (Tab)
-const pinned = ref(false); // clicked / tapped open
+const pinned = ref(false); // tapped open
 const open = computed(() => hovered.value || keyboard.value || pinned.value);
 
-let leaveTimer: ReturnType<typeof setTimeout> | undefined;
-
 function onEnter(e: PointerEvent) {
-  if (e.pointerType !== 'mouse') return; // a finger "enters" on every tap: that's handled by click
-  clearTimeout(leaveTimer);
-  hovered.value = true;
+  if (e.pointerType === 'mouse') hovered.value = true; // a finger "enters" on every tap: see onClick
 }
-function onLeave(e: PointerEvent) {
-  if (e.pointerType !== 'mouse') return;
-  // a short delay, so moving the mouse across the small gap to the popup doesn't close it
-  leaveTimer = setTimeout(() => (hovered.value = false), 150);
+let pressedWith = ''; // 'mouse', 'touch' or 'pen'; a "click" from the keyboard has no press before it
+function onClick() {
+  if (pressedWith !== 'mouse') pinned.value = !pinned.value;
+  pressedWith = '';
 }
 function onFocus(e: FocusEvent) {
   // :focus-visible = the browser thinks the focus should be shown, i.e. it came from the keyboard
-  // (a mouse click also focuses a button, but then the click opens it)
   keyboard.value = (e.target as HTMLElement).matches(':focus-visible');
 }
 function close() {
   hovered.value = keyboard.value = pinned.value = false;
 }
 
-// a tap or click anywhere outside closes a pinned popup
+// a tap anywhere outside closes a pinned popup
 const root = ref<HTMLElement | null>(null);
 function onDocumentPointerDown(e: PointerEvent) {
   if (pinned.value && root.value && !root.value.contains(e.target as Node)) pinned.value = false;
@@ -90,7 +90,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown);
   document.removeEventListener('scroll', onDocumentScroll, true);
   window.removeEventListener('resize', close);
-  clearTimeout(leaveTimer);
 });
 function onDocumentScroll(e: Event) {
   if (open.value && root.value && (e.target as Node).contains(root.value)) close();

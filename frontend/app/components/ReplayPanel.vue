@@ -13,7 +13,7 @@
       <h2>
         Your win rate<template v-if="current">: {{ Math.round(current.rate * 100) }}%</template>
         <InfoTip label="About the win rate">
-          <span class="para">The AI estimates it after each of its own moves, so there is a point every two moves.</span>
+          <span class="para">AI estimation of your winning rate after each move.</span>
           <span class="para">Click or drag in the chart to go to a move.</span>
         </InfoTip>
       </h2>
@@ -25,7 +25,7 @@
         :current="current"
         @go="emit('go', $event)"
       />
-      <p v-else class="muted small">The AI in easy mode doesn't estimate the win rate, so there is no chart.</p>
+      <p v-else class="muted small">Games played in easy don't record winning rates.</p>
     </section>
 
     <section class="card">
@@ -35,12 +35,8 @@
         </button>
         <span class="tip">
           <InfoTip label="About the AI's suggestions">
-            <span class="para">
-              The AI searches the position before your move and marks its three best moves, 1 = the move it would
-              play. Then it compares your win rate after your move with its first choice.
-            </span>
-            <span class="para">Good: you lose less than {{ GOOD }} points of win rate. Mistake: {{ MISTAKE }} or more.</span>
-            <span class="para">The AI isn't perfect, so sometimes your move is better than it thinks.</span>
+            <span class="para">AI suggestions on your current move.</span>
+            <span class="para">It also evaluates your actual move by comparing it to the AI's first choice.</span>
           </InfoTip>
         </span>
       </div>
@@ -87,10 +83,6 @@ const props = defineProps<{
   error: string | null;
 }>();
 const emit = defineEmits<{ go: [step: number]; 'update:hints': [on: boolean]; retry: []; close: [] }>();
-
-// the same limits as in backend/src/game/analysis.service.ts (GOOD_LOSS, INACCURATE_LOSS)
-const GOOD = 5;
-const MISTAKE = 15;
 
 const result = computed(() => {
   const how = outcome(props.replay);
