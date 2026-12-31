@@ -1,12 +1,23 @@
 <template>
-  <!-- beside the board in a replay: the win-rate chart, and what the AI thinks about your moves -->
+  <!-- beside the board in a replay: the win-rate chart, and what the AI thinks about your moves. In explore mode
+       (useTryout.ts) also whose turn it is. -->
   <aside class="panel">
-    <div class="top">
-      <p class="muted">
+    <div class="top" :class="{ trying: tryFrom !== null }">
+      <p class="muted who">
         You: <b>{{ replay.humanColor }}</b> · AI: <b>{{ replay.humanColor === 'black' ? 'white' : 'black' }}</b>
         ({{ replay.opponent }})
       </p>
-      <p class="headline">{{ result }}</p>
+      <template v-if="tryFrom === null">
+        <p class="headline">{{ result }}</p>
+        <p class="muted small invite">
+          {{ over ? 'Go back a move to try another one.' : 'Click an empty point to try a move.' }}
+        </p>
+      </template>
+      <template v-else>
+        <p class="headline">Explore Mode</p>
+        <p class="small invite" role="status">{{ turn }}</p>
+      </template>
+      <p v-if="tryError" class="error small" role="alert">{{ tryError }}</p>
     </div>
 
     <section class="card">
@@ -18,9 +29,11 @@
         </InfoTip>
       </h2>
       <WinRateChart
-        v-if="curve.length"
+        v-if="curve.length || triedCurve.length"
         :points="curve"
-        :total="replay.stones.length"
+        :try-from="tryFrom"
+        :tried="triedCurve"
+        :total="Math.max(replay.stones.length, total)"
         :step="step"
         :current="current"
         @go="emit('go', $event)"
@@ -45,6 +58,11 @@
         <p v-if="error" class="error">
           {{ error }} <button type="button" class="link" @click="emit('retry')">Try again</button>
         </p>
+        <template v-else-if="tryHint">
+          <p class="small">For your next move, the AI suggests:</p>
+          <SuggestionList :suggestions="tryHint.suggestions" />
+        </template>
+        <p v-else-if="tried" class="muted small">{{ tryComment }}</p>
         <p v-else-if="subject === null" class="muted small">{{ step === 0 ? 'The AI makes the first move.' : 'The game ended with this move of the AI.' }}</p>
         <p v-else-if="!analysis" class="muted small">The AI is looking at move {{ subject }}…</p>
         <template v-else-if="!alreadyPlayed">
@@ -61,7 +79,8 @@
     </section>
 
     <div class="bottom">
-      <button type="button" @click="emit('close')">Back</button>
+      <button v-if="tryFrom === null" type="button" @click="emit('close')">Back</button>
+      <button v-else type="button" class="quit" @click="emit('quit')">Quit Explore Mode</button>
     </div>
   </aside>
 </template>
@@ -69,24 +88,45 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { outcome, outcomeText } from '../composables/useGame';
+import type { Hint } from '../composables/useGame';
 import type { Analysis, RatePoint, Replay } from '../composables/useReplay';
 
 const props = defineProps<{
   replay: Replay;
   step: number; // how many stones are on the board
+  total: number; // how many there are to go through: the real moves, or in explore mode those before it and the tried ones
+  over: boolean; // is the game over in the shown position?
+  yourTurn: boolean; // there
   curve: RatePoint[]; // empty against easy
+  triedCurve: RatePoint[]; // the same for the tried moves
   current: RatePoint | null; // the newest point of the curve at this position
   hints: boolean;
   subject: number | null; // the move of yours the AI talks about
   alreadyPlayed: boolean; // is it on the board yet?
   analysis: Analysis | null; // null: not there yet
   error: string | null;
+  tryFrom: number | null; // explore mode: how many real moves are before the tried ones; null: no explore mode
+  tried: boolean; // is a tried stone on the board?
+  thinking: boolean; // the AI is looking for its answer to your tried move
+  tryHint: Hint | null; // the suggestions there
+  tryError: string | null;
 }>();
-const emit = defineEmits<{ go: [step: number]; 'update:hints': [on: boolean]; retry: []; close: [] }>();
+const emit = defineEmits<{ go: [step: number]; 'update:hints': [on: boolean]; retry: []; quit: []; close: [] }>();
 
 const result = computed(() => {
   const how = outcome(props.replay);
   return how === 'draw' ? outcomeText(props.replay) : `You ${how} in ${props.replay.stones.length} moves`;
+});
+
+/** Explore mode: what happens in the shown position. */
+const turn = computed(() => {
+  if (props.over) return props.current?.rate === 0.5 ? 'Draw: the board is full.' : props.current?.rate === 1 ? 'You win!' : 'The AI wins.';
+  if (props.yourTurn) return 'Your turn.';
+  return props.thinking && props.step === props.total ? 'AI is thinking…' : "The AI's turn.";
+});
+const tryComment = computed(() => {
+  if (props.over) return 'The game is over here.';
+  return props.yourTurn ? 'The AI is looking for your best moves…' : 'Suggestions are for your turn.';
 });
 
 const played = computed(() => props.replay.stones[(props.subject ?? 1) - 1]!.move);
@@ -124,6 +164,12 @@ h2 {
 .headline {
   font-size: 1.25rem;
   font-weight: 600;
+}
+.trying .headline {
+  color: #c2570c;
+}
+.invite {
+  margin-top: -6px; /* it belongs to the headline */
 }
 .muted {
   color: #666;
@@ -202,6 +248,11 @@ button[aria-pressed='true'] {
   border-color: #1a7f37;
   color: #fff;
 }
+button.quit {
+  border-color: #c2570c;
+  background: #c2570c;
+  color: #fff;
+}
 /* always visible: if the frame is too low for everything, the rest scrolls under this strip */
 .bottom {
   position: sticky;
@@ -241,11 +292,23 @@ button[aria-pressed='true'] {
   }
   .top {
     grid-area: 1 / 1 / 2 / 3;
-    flex-direction: column-reverse;
     gap: 0;
+    padding-right: 72px; /* the button at the right */
+  }
+  .top.trying {
+    padding-right: 148px;
   }
   .top .muted {
     font-size: 0.85rem;
+  }
+  .who {
+    order: 1; /* under the headline */
+  }
+  .invite {
+    margin-top: 0;
+  }
+  .trying .who {
+    display: none; /* no room for everything */
   }
   .bottom {
     position: static;

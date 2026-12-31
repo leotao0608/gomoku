@@ -48,32 +48,48 @@
 
       <div v-else-if="replay.replay" class="game with-slider">
         <div>
-          <GameBoard
-            :board="replayBoard"
-            :last-move="replayLastMove"
-            :winning-line="replayWinningLine"
-            :human-color="replay.replay.humanColor"
-            :interactive="false"
-            :pending="null"
-            :moves="replayMoves"
-            :show-numbers="prefs.numbers"
-            :suggestions="analysis?.suggestions.map((s) => s.move)"
-          />
-          <ReplaySlider :step="replay.step" :total="total" @go="go" />
+          <div class="board-area">
+            <GameBoard
+              :board="replayBoard"
+              :last-move="replayLastMove"
+              :winning-line="replayWinningLine"
+              :human-color="replay.replay.humanColor"
+              :interactive="yourTurn"
+              :clickable="!over"
+              :pending="null"
+              :moves="replayMoves"
+              :show-numbers="prefs.numbers || tryout.start !== null"
+              :numbers-from="tryout.start ?? 0"
+              :suggestions="replaySuggestions"
+              @play="tryMove"
+            />
+            <TurnNotice v-if="replay.notYourTurn" />
+          </div>
+          <ReplaySlider :step="replay.step" :total="total" :try-from="tryout.start" @go="go" />
         </div>
         <ReplayPanel
           v-model:hints="replay.hints"
           class="side"
           :replay="replay.replay"
           :step="replay.step"
+          :total="total"
+          :over="over"
+          :your-turn="yourTurn"
           :curve="curve"
+          :tried-curve="triedCurve"
           :current="currentPoint"
           :subject="subject"
           :already-played="alreadyPlayed"
           :analysis="analysis"
           :error="replay.hintError"
+          :try-from="tryout.start"
+          :tried="!!lastTried"
+          :thinking="tryout.thinking"
+          :try-hint="tryHint"
+          :try-error="tryout.error"
           @go="go"
           @retry="retry"
+          @quit="quitTry"
           @close="closeReplay"
         />
       </div>
@@ -228,19 +244,28 @@ const {
 // the replay of the game that has just ended, or of one from "My games"; while it is open, nothing else is shown
 const {
   state: replay,
+  tryout,
   total,
   moves: replayMoves,
   board: replayBoard,
   lastMove: replayLastMove,
   winningLine: replayWinningLine,
+  over,
+  yourTurn,
+  lastTried,
   curve,
+  triedCurve,
   currentPoint,
   subject,
   alreadyPlayed,
   analysis,
+  tryHint,
+  suggestedMoves: replaySuggestions,
   open: openReplay,
   close: closeReplay,
   go,
+  tryMove,
+  quitTry,
   retry,
 } = useReplay({ fetch: fetcher });
 
@@ -354,7 +379,7 @@ onMounted(() => {
   void resume();
 });
 
-// the stone sound: your stone (shown at once, before the server answers) and each new AI move
+// the stone sound: your stone (shown at once, before the server answers) and each new AI move, also tried ones
 function clack(): void {
   if (!prefs.muted) playStoneSound();
 }
@@ -366,6 +391,7 @@ watch(
   () => state.game?.aiMove, // not state.lastAi: that one also changes when you take a move back
   (ai) => ai && clack(),
 );
+watch(() => tryout.placed, clack);
 </script>
 
 <style>
@@ -501,7 +527,8 @@ main {
     height: 100cqh;
   }
   .game.with-slider {
-    --below: 192px; /* the chart needs more room, and nobody has to hit a small point on this board */
+    --below: 192px; /* the chart needs more room */
+    justify-content: flex-start; /* the board stays where it is when the texts below get longer or shorter */
   }
   .game > .side {
     flex: 0 1 auto;

@@ -165,6 +165,51 @@ describeWithDatabase('Saved games', () => {
     await analysis('one').expect(400);
   });
 
+  it('explore mode: the AI answers moves you try in a finished game, and nothing is saved', async () => {
+    const { gameId } = await create('black');
+    const tryMove = (body: object, path = 'try') =>
+      request(app.getHttpServer())
+        .post(`/api/game/${path}`)
+        .send({ gameId, ...body });
+    for (const col of [3, 4, 5, 6]) {
+      answers = [[0, col * 2]];
+      await move(gameId, 7, col).expect(200);
+    }
+    await tryMove({ step: 2, moves: [[8, 8]] }).expect(400); // still playing
+    await move(gameId, 7, 7).expect(200); // you win
+    const before = await get(gameId);
+
+    answers = [[5, 5]];
+    const res = await tryMove({ step: 2, moves: [[8, 8]] }).expect(200);
+    expect(res.body).toEqual({
+      status: 'playing',
+      aiMove: [5, 5],
+      winRate: 0.25,
+    });
+    const both = [
+      [8, 8],
+      [5, 5],
+    ];
+    const hint = await tryMove({ step: 0, moves: both }, 'try/hint');
+    expect([hint.status, hint.body]).toMatchObject([200, { moveNo: 3 }]);
+
+    for (const wrong of [
+      { step: 1, moves: [[8, 8]] }, // the AI's turn
+      { step: 2, moves: [] },
+      { step: 2, moves: [[8, 15]] },
+      { step: 2, moves: [[8, 8, 8]] },
+      { step: 2, moves: [8, 8] },
+      { step: 2, moves: 'H8' },
+      { step: -1, moves: [[8, 8]] },
+      { moves: [[8, 8]] },
+    ])
+      await tryMove(wrong).expect(400);
+    await tryMove({ gameId: randomUUID(), step: 2, moves: [[8, 8]] }).expect(
+      404,
+    );
+    expect(await get(gameId)).toEqual(before);
+  });
+
   it('undo: the stones are gone after a restart too, and you can play there again', async () => {
     answers = [
       [6, 6],

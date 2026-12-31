@@ -6,7 +6,7 @@ simulations per move) or
 Easy inside this server (`src/opponents/minmax.ts`).
 
 API (all under `/api`): `POST /game/create`, `POST /game/move`, `POST /game/undo`, `POST /game/exit`,
-`POST /game/hint`, `GET /game/mine`, `GET /game/record`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
+`POST /game/hint`, `POST /game/try`, `POST /game/try/hint`, `GET /game/mine`, `GET /game/record`, `GET /game/:id`, `GET /game/:id/replay`, `GET /game/:id/analysis/:moveNo`, `GET /health`; see `src/game/game.controller.ts`.
 Accounts: `GET /auth/me`, `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/password`, `/auth/delete`; see
 `src/auth/auth.controller.ts`. They need a database.
 Messages to the site's owner: `POST /messages`, `GET /messages`, `GET /messages/unread`, `POST /messages/:id/open`,

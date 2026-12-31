@@ -75,6 +75,14 @@ export function makesFive(grid: Grid, row: number, col: number): boolean {
 
 export const isFull = (moveCount: number): boolean => moveCount >= SIZE * SIZE;
 
+/** How the game stands after these moves: did the last one make five, or fill the board? */
+export function statusAfter(moves: Move[]): 'playing' | 'tie' | `${Color}_won` {
+  const last = moves.at(-1);
+  if (last && makesFive(gridFromMoves(moves), last[0], last[1]))
+    return `${colorToMove(moves.length - 1)}_won`;
+  return isFull(moves.length) ? 'tie' : 'playing';
+}
+
 /** The empty points where `stone` would make five (like five_points in cnn/evaluate.py). */
 export function fivePoints(grid: Grid, stone: Stone): Move[] {
   const points: Move[] = [];

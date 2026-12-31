@@ -23,10 +23,9 @@ import type {
 import {
   colorToMove,
   gridFromMoves,
-  isFull,
   isOnBoard,
-  makesFive,
   other,
+  statusAfter,
 } from './rules';
 import type { Color, Grid, Move } from './rules';
 
@@ -317,12 +316,8 @@ export class GameService {
 
   /** Add a move and update the status: five in a row wins, a full board is a tie. */
   private place(game: Game, move: Move): Status {
-    const color = colorToMove(game.moves.length);
     game.moves.push(move);
-    if (makesFive(gridFromMoves(game.moves), move[0], move[1]))
-      game.status = `${color}_won`;
-    else if (isFull(game.moves.length)) game.status = 'tie';
-    return game.status;
+    return (game.status = statusAfter(game.moves));
   }
 
   /** The real reason goes to the server log; the player gets a short message without internals. */

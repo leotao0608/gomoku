@@ -1,9 +1,9 @@
 # frontend (Nuxt)
 
 The website: choose a color and an opponent, play on the board, take moves back, show the win rate and
-the AI's suggestions, replay a finished game with the AI's comments, list your games, log in to an
-account, and write to the site's owner. The logic is in `app/composables/useGame.ts` (playing), `useReplay.ts` (replay),
-`useMyGames.ts` (the list), `useAccount.ts` (accounts), `useContact.ts` (the forms "Contact us" and "Report a bug")
+the AI's suggestions, replay a finished game with the AI's comments, try other moves in it, list your games, log in
+to an account, and write to the site's owner. The logic is in `app/composables/useGame.ts` (playing), `useReplay.ts`
+(replay), `useTryout.ts` (explore mode in a replay), `useMyGames.ts` (the list), `useAccount.ts` (accounts), `useContact.ts` (the forms "Contact us" and "Report a bug")
 and `useMessages.ts` (messages and answers); the components in `app/components` only draw it.
 `/api/...` requests are forwarded to the backend by `server/api/[...path].ts`.
 

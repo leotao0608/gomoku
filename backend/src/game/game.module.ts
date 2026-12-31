@@ -7,6 +7,7 @@ import { AnalysisService } from './analysis.service';
 import { GameController } from './game.controller';
 import { GameRepository } from './game.repository';
 import { GameService } from './game.service';
+import { TryoutService } from './tryout.service';
 
 @Module({
   imports: [DatabaseModule, AuthModule],
@@ -14,6 +15,7 @@ import { GameService } from './game.service';
   providers: [
     GameService,
     AnalysisService,
+    TryoutService,
     GameRepository,
     AiClient,
     WeakOpponent,

@@ -17,6 +17,7 @@ import type { Analysis, Hint } from './analysis.service';
 import { CreateGameDto } from './dto/create-game.dto';
 import { GameIdDto } from './dto/game-id.dto';
 import { MoveDto } from './dto/move.dto';
+import { TryDto } from './dto/try.dto';
 import { GameService } from './game.service';
 import {
   ANALYSIS_PER_MINUTE,
@@ -27,6 +28,8 @@ import {
 import type { GameSummary, LevelRecord, Replay } from './game.repository';
 import { PlayerId } from './player-id';
 import type { GameView } from './game.service';
+import { TryoutService } from './tryout.service';
+import type { TryAnswer } from './tryout.service';
 
 /**
  * The game API (all under /api, see src/setup.ts):
@@ -35,6 +38,8 @@ import type { GameView } from './game.service';
  *   POST /api/game/undo    {gameId}   take back your last move and the AI's answer           -> 200 GameView
  *   POST /api/game/exit    {gameId}   leave an unfinished game: it is deleted            -> 204
  *   POST /api/game/hint    {gameId}   the AI's best three moves for you now              -> 200 Hint
+ *   POST /api/game/try     {gameId, step, moves}   replay, explore mode: the AI's answer to a move you try -> 200 TryAnswer
+ *   POST /api/game/try/hint   the same body   the AI's best three moves for you there     -> 200 Hint
  *   GET  /api/game/mine    your newest games                                             -> 200 GameSummary[]
  *   GET  /api/game/record  how often you won, lost and drew on each level (accounts only) -> 200 LevelRecord[]
  *   GET  /api/game/:id                                                                   -> 200 GameView
@@ -52,6 +57,7 @@ export class GameController {
   constructor(
     private readonly games: GameService,
     private readonly analysis: AnalysisService,
+    private readonly tryout: TryoutService,
     private readonly auth: AuthService,
   ) {}
 
@@ -92,6 +98,20 @@ export class GameController {
   @HttpCode(200)
   hint(@Body() dto: GameIdDto): Promise<Hint> {
     return this.analysis.hint(dto.gameId);
+  }
+
+  @Post('try')
+  @Throttle({ default: { limit: MOVE_PER_MINUTE, ttl: MINUTE_MS } })
+  @HttpCode(200)
+  tryMove(@Body() { gameId, step, moves }: TryDto): Promise<TryAnswer> {
+    return this.tryout.answer(gameId, step, moves);
+  }
+
+  @Post('try/hint')
+  @Throttle({ default: { limit: ANALYSIS_PER_MINUTE, ttl: MINUTE_MS } })
+  @HttpCode(200)
+  tryHint(@Body() { gameId, step, moves }: TryDto): Promise<Hint> {
+    return this.tryout.hint(gameId, step, moves);
   }
 
   @Get('mine') // above ':id': Nest takes the first route that fits

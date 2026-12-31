@@ -12,12 +12,12 @@
         type="button"
         class="point"
         :class="pointClass(r, c)"
-        :disabled="!interactive || stone !== 0"
+        :disabled="(!interactive && !clickable) || stone !== 0"
         :aria-label="`${pointName([r, c])}${stone === 1 ? ' black' : stone === 2 ? ' white' : ''}${rankAt.has(`${r},${c}`) ? `, number ${rankAt.get(`${r},${c}`)} of the AI's suggestions` : ''}`"
         @click="emit('play', r, c)"
       >
         <span v-if="stone !== 0" class="stone" :class="[stone === 1 ? 'black' : 'white', stoneClass(r, c)]">
-          <span v-if="showNumbers && numberAt.has(`${r},${c}`)" class="num">{{ numberAt.get(`${r},${c}`) }}</span>
+          <span v-if="numberAt.has(`${r},${c}`)" class="num">{{ numberAt.get(`${r},${c}`) }}</span>
         </span>
         <span v-else-if="rankAt.has(`${r},${c}`)" class="suggestion" :class="{ first: rankAt.get(`${r},${c}`) === 1 }">{{
           rankAt.get(`${r},${c}`)
@@ -42,14 +42,20 @@ const props = defineProps<{
   pending: Move | null; // your stone, not yet confirmed by the server
   moves: Move[]; // every stone in the order played (your pending one last): for the move numbers
   showNumbers: boolean;
+  numbersFrom?: number; // the first stone (0 = Black's first move) with a number; the numbers start at 1 there
+  clickable?: boolean; // a click on an empty point counts, although it isn't your turn (the page then says so)
   suggestions?: Move[]; // the moves the AI suggests, best first: marked 1, 2, 3 on their empty points
 }>();
 const emit = defineEmits<{ play: [row: number, col: number] }>();
 
 const STAR_POINTS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
 const winning = computed(() => new Set(props.winningLine.map(([r, c]) => `${r},${c}`)));
-// "row,col" -> its move number (1 = Black's first move)
-const numberAt = computed(() => new Map(props.moves.map(([r, c], i) => [`${r},${c}`, i + 1])));
+// "row,col" -> its move number, only for the stones that show one
+const numberAt = computed(() => {
+  const from = props.numbersFrom ?? 0;
+  const shown = props.showNumbers ? props.moves.slice(from) : [];
+  return new Map(shown.map(([r, c], i) => [`${r},${c}`, i + 1]));
+});
 // "row,col" -> its place in the suggestions (1 = the best)
 const rankAt = computed(() => new Map((props.suggestions ?? []).map(([r, c], i) => [`${r},${c}`, i + 1])));
 const same = (m: Move | null, r: number, c: number) => !!m && m[0] === r && m[1] === c;
@@ -67,7 +73,7 @@ function pointClass(r: number, c: number) {
 function stoneClass(r: number, c: number) {
   return {
     last: same(props.lastMove, r, c) && winning.value.size === 0,
-    numbered: props.showNumbers,
+    numbered: numberAt.value.has(`${r},${c}`),
     pending: same(props.pending, r, c),
     win: winning.value.has(`${r},${c}`),
   };

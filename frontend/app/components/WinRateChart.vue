@@ -1,5 +1,6 @@
 <template>
-  <!-- your win rate over the game; click or drag in it to go to that move -->
+  <!-- Your win rate over the game; click or drag in it to go to that move. In explore mode a second, orange curve
+       leaves the blue one where the explore mode started; the real moves after that are pale. -->
   <div class="chart">
     <svg
       ref="svg"
@@ -21,9 +22,11 @@
 
       <line class="cursor" :x1="x(step)" :x2="x(step)" :y1="TOP" :y2="H - BOTTOM" />
       <line v-if="hovered" class="crosshair" :x1="x(hovered.moveNo)" :x2="x(hovered.moveNo)" :y1="TOP" :y2="H - BOTTOM" />
-      <polyline class="curve" :points="points.map((p) => `${x(p.moveNo)},${y(p.rate)}`).join(' ')" />
-      <circle v-if="current" class="dot" :cx="x(current.moveNo)" :cy="y(current.rate)" r="5" />
-      <circle v-if="hovered" class="dot" :cx="x(hovered.moveNo)" :cy="y(hovered.rate)" r="4" />
+      <polyline v-if="after.length" class="curve after" :points="line(after)" />
+      <polyline class="curve" :points="line(before)" />
+      <polyline v-if="tried.length" class="curve tried" :points="line([...before.slice(-1), ...tried])" />
+      <circle v-if="current" class="dot" :class="{ tried: isTried(current) }" :cx="x(current.moveNo)" :cy="y(current.rate)" r="5" />
+      <circle v-if="hovered" class="dot" :class="{ tried: isTried(hovered) }" :cx="x(hovered.moveNo)" :cy="y(hovered.rate)" r="4" />
     </svg>
     <div v-if="hovered" class="tip" :style="tipPlace">
       Move {{ hovered.moveNo }}: <b>{{ percent(hovered.rate) }}</b>
@@ -37,7 +40,9 @@ import type { RatePoint } from '../composables/useReplay';
 
 const props = defineProps<{
   points: RatePoint[]; // in the order of the moves
-  total: number; // how many moves the game has
+  tryFrom: number | null; // explore mode: after how many real moves it started
+  tried: RatePoint[]; // the same for the tried moves after that
+  total: number; // where the drawing ends: the moves of the game, or more if you try further
   step: number; // the position shown on the board
   current: RatePoint | null; // the newest point at that position
 }>();
@@ -54,6 +59,12 @@ const BOTTOM = 22;
 const x = (moveNo: number) => LEFT + (moveNo / Math.max(props.total, 1)) * (W - LEFT - RIGHT);
 const y = (rate: number) => TOP + (1 - rate) * (H - TOP - BOTTOM);
 const percent = (rate: number) => `${Math.round(rate * 100)}%`;
+const line = (points: RatePoint[]) => points.map((p) => `${x(p.moveNo)},${y(p.rate)}`).join(' ');
+
+const before = computed(() => props.points.filter((p) => p.moveNo <= (props.tryFrom ?? props.total)));
+/** The real moves after the start of the explore mode, with the last point before them so that the line has no gap. */
+const after = computed(() => (props.tryFrom === null ? [] : props.points.slice(Math.max(before.value.length - 1, 0))));
+const isTried = (p: RatePoint) => props.tryFrom !== null && p.moveNo > props.tryFrom;
 
 const svg = ref<SVGSVGElement | null>(null);
 const hovered = ref<RatePoint | null>(null);
@@ -77,7 +88,7 @@ function onMove(e: PointerEvent): void {
   const moveNo = moveAt(e);
   if (dragging.value) emit('go', moveNo);
   if (e.pointerType !== 'mouse') return; // a finger covers the popup anyway
-  hovered.value = props.points.reduce<RatePoint | null>(
+  hovered.value = [...before.value, ...props.tried].reduce<RatePoint | null>(
     (near, p) => (near && Math.abs(near.moveNo - moveNo) <= Math.abs(p.moveNo - moveNo) ? near : p),
     null,
   );
@@ -135,6 +146,12 @@ svg {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+.curve.after {
+  stroke: #bccde0;
+}
+.curve.tried {
+  stroke: #c2570c;
+}
 .cursor {
   stroke: #555;
   stroke-width: 1;
@@ -147,6 +164,9 @@ svg {
   fill: #2b6cb0;
   stroke: #fff;
   stroke-width: 2;
+}
+.dot.tried {
+  fill: #c2570c;
 }
 .tip {
   position: absolute;

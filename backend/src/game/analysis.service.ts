@@ -65,6 +65,8 @@ const MAX_FORCED = 8; // see valueAfter()
  *   1. the position BEFORE your move  -> the AI's best three moves, and your win rate with each of them
  *   2. the position AFTER your move   -> your win rate with your own move (replay only)
  * The difference decides the verdict. The AI isn't perfect, so neither are its comments.
+ *
+ * The explore mode of a replay (tryout.service.ts) asks the AI with the same functions.
  */
 @Injectable()
 export class AnalysisService {
@@ -102,7 +104,7 @@ export class AnalysisService {
   }
 
   /** Do something that needs the AI service. If that fails: 503, and the reason goes to the log. */
-  private async withAi<T>(work: () => Promise<T>): Promise<T> {
+  async withAi<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (e) {
@@ -160,17 +162,14 @@ export class AnalysisService {
   }
 
   /** The best moves for the side to move, best first. */
-  private async suggest(
-    moves: Move[],
-    strength: Strength,
-  ): Promise<Suggestion[]> {
+  async suggest(moves: Move[], strength: Strength): Promise<Suggestion[]> {
     const found = await this.ai.suggest(moves, MAX_SUGGESTIONS, strength);
     found.forEach(({ move }) => checkMove(moves, move));
     return found.map(({ move, q }) => ({ move, rate: toRate(q) }));
   }
 
   /** The AI's move for the side to move, with its estimate. */
-  private async ask(
+  async ask(
     moves: Move[],
     strength: Strength,
   ): Promise<AiMove & { q: number }> {
@@ -182,7 +181,7 @@ export class AnalysisService {
 }
 
 /** As strong as your opponent. */
-const strengthOf = (opponent: OpponentKind): Strength =>
+export const strengthOf = (opponent: OpponentKind): Strength =>
   STRENGTH[opponent === 'easy' ? 'medium' : opponent];
 
 /** Never trust another program blindly: is this an empty point? */
@@ -229,4 +228,4 @@ function endsGame(before: Move[], move: Move): boolean {
 }
 
 /** An expected result from -1 (lost) to +1 (won) as a win rate from 0 to 1. */
-const toRate = (value: number): number => (value + 1) / 2;
+export const toRate = (value: number): number => (value + 1) / 2;

@@ -117,6 +117,12 @@ Saved games first, then accounts. Before this, a game lived only in the backend'
     rate (noise), strong moves up to 1, random moves mostly 7-75. So under 5 points = good, 15 or more = mistake.
     (Measured before `/suggest` existed. Now both moves are valued in the same way, which removes most of the noise.)
   - The answers are not saved: opening the same replay again asks the AI again.
+  - Explore mode: click an empty point in a replay and play on from there against the AI. `POST /api/game/try` answers
+    one move, `POST /api/game/try/hint` gives the best three. Nothing is saved, the game itself never changes: the
+    page sends the game's id, the step where trying started and all tried stones, and the backend checks them again
+    each time. Only for finished games, and only when it is your turn ("It's not your turn." otherwise).
+    You can go back among the tried stones, but not before the position where trying started: quit first.
+  - In explore mode the AI uses the network of that game's opponent (Easy: Medium's), always with 400 simulations.
   - [ ] Later: a limit for hints, e.g. three per game (needs a counter in `games`; an undo must not give hints back)
 - [x] **D5.** "My games": a list per browser, without a login
   - Each browser gets a random id, saved with its games (a new column in `games`). The list shows the games
